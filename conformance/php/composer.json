@@ -1,0 +1,13 @@
+{
+    "name": "bowerbird-si/laravel-go-money-conformance",
+    "description": "The PHP oracle for laravel-go-money's conformance fixtures.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "akaunting/laravel-money": "6.1.0"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
