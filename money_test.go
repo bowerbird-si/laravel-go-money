@@ -500,3 +500,186 @@ func TestMoneyJSONAndLimits(t *testing.T) {
 		t.Fatalf("expected ErrLimitExceeded for oversized Parse, got %v", err)
 	}
 }
+
+func TestGateHardeningRegressions(t *testing.T) {
+	usd := money.MustCurrency("USD")
+	eur := money.MustCurrency("EUR")
+	jpy := money.MustCurrency("JPY")
+
+	// 1. FromMoney preserves fractional minor units across currency precisions.
+	usdFrac, err := money.FromDecimal(money.MustDecimal("12.34"), usd, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jpyCopied, err := money.FromMoney(usdFrac, jpy, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jpyCopied.Amount().String() != "12.34" || !jpyCopied.Currency().Equals(jpy) {
+		t.Fatalf("FromMoney(USD 12.34 -> JPY, false) = %s %s, want 12.34 JPY", jpyCopied.Amount(), jpyCopied.Currency().Code())
+	}
+
+	// 2. All five comparison predicates return (false, ErrCurrencyMismatch) on currency mismatch.
+	u100, _ := money.New(100, usd)
+	e100, _ := money.New(100, eur)
+	for _, tc := range []struct {
+		name string
+		fn   func(money.Money) (bool, error)
+	}{
+		{"Equals", u100.Equals},
+		{"GreaterThan", u100.GreaterThan},
+		{"GreaterThanOrEqual", u100.GreaterThanOrEqual},
+		{"LessThan", u100.LessThan},
+		{"LessThanOrEqual", u100.LessThanOrEqual},
+	} {
+		got, err := tc.fn(e100)
+		if got || !errors.Is(err, money.ErrCurrencyMismatch) {
+			t.Errorf("%s(USD, EUR) = (%t, %v), want (false, ErrCurrencyMismatch)", tc.name, got, err)
+		}
+	}
+
+	// 3. Allocation skips zero-weight recipients so a zero weight never gets remainder cents.
+	oneCent, _ := money.New(1, usd)
+	parts, err := oneCent.Allocate([]int64{0, 1, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parts[0].Amount().String() != "0" || parts[1].Amount().String() != "1" || parts[2].Amount().String() != "0" {
+		t.Fatalf("Allocate(1, [0,1,1]) = [%s, %s, %s], want [0, 1, 0]", parts[0].Amount(), parts[1].Amount(), parts[2].Amount())
+	}
+	negCent, _ := money.New(-1, usd)
+	negParts, err := negCent.Allocate([]int64{0, 1, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if negParts[0].Amount().String() != "0" || negParts[1].Amount().String() != "0" || negParts[2].Amount().String() != "-1" {
+		t.Fatalf("Allocate(-1, [0,1,1]) = [%s, %s, %s], want [0, 0, -1]", negParts[0].Amount(), negParts[1].Amount(), negParts[2].Amount())
+	}
+
+	// 4. FormatLocale preserves negative sign on -1 cent rounded to 0 fraction digits.
+	if got, err := negCent.FormatLocale("en_US", money.WithMaxFractionDigits(0)); err != nil || got != "-$0" {
+		t.Fatalf("FormatLocale(-1c, maxFrac=0) = %q, %v; want -$0", got, err)
+	}
+	// Tiny negative -0.4 minor still formats as $0 because Value() == 0.
+	tinyNeg, _ := money.FromDecimal(money.MustDecimal("-0.4"), usd, false)
+	if got, err := tinyNeg.FormatLocale("en_US", money.WithMaxFractionDigits(0)); err != nil || got != "$0" {
+		t.Fatalf("FormatLocale(-0.4, maxFrac=0) = %q, %v; want $0", got, err)
+	}
+
+	// 5. Precision bounds enforced even on zero amount, and FixedParts clamps huge precision.
+	zeroUsd, _ := money.New(0, usd)
+	if _, err := zeroUsd.FormatLocale("en_US", money.WithMaxFractionDigits(1_000_000)); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("FormatLocale excessive maxFrac: got %v", err)
+	}
+	if _, err := zeroUsd.FormatForHumans("en_US", money.WithMinFractionDigits(1_000_000)); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("FormatForHumans excessive minFrac on zero: got %v", err)
+	}
+	_, _, frac := money.DecimalFromInt(1).FixedParts(1_000_000)
+	if len(frac) != 100 {
+		t.Fatalf("FixedParts huge precision len = %d, want clamped 100", len(frac))
+	}
+
+	// 6. Locale fallback bounded against long/subtag-bomb inputs.
+	if _, err := zeroUsd.FormatLocale(strings.Repeat("a_", 100)); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("expected ErrLimitExceeded for long locale, got %v", err)
+	}
+	if _, err := zeroUsd.FormatLocale("a_b_c_d_e_f_g_h_i"); !errors.Is(err, money.ErrInvalidLocale) {
+		t.Fatalf("expected ErrInvalidLocale for too many subtags, got %v", err)
+	}
+
+	// 7. Parse rejects Unicode minus signs so negative amounts cannot silently flip positive.
+	for _, s := range []string{"−$10.00", "−100", "–50", "－25"} {
+		if _, err := money.Parse(s, usd, false); !errors.Is(err, money.ErrUnexpectedAmount) {
+			t.Errorf("Parse(%q) expected ErrUnexpectedAmount, got %v", s, err)
+		}
+	}
+
+	// 8. DecodeMoneyCast uses strict decimal grammar for quoted amounts and rejects oversized []byte.
+	if _, err := money.DecodeMoneyCast(`{"amount":"−100","currency":"USD"}`, nil); !errors.Is(err, money.ErrUnexpectedAmount) {
+		t.Fatalf("DecodeMoneyCast Unicode minus: expected ErrUnexpectedAmount, got %v", err)
+	}
+	if _, err := money.DecodeMoneyCast(`{"amount":"$1,000","currency":"USD"}`, nil); !errors.Is(err, money.ErrUnexpectedAmount) {
+		t.Fatalf("DecodeMoneyCast formatted string: expected ErrUnexpectedAmount, got %v", err)
+	}
+	var hugeScan money.MoneyCast
+	if err := hugeScan.Scan(make([]byte, 5000)); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("MoneyCast.Scan huge bytes: expected ErrLimitExceeded, got %v", err)
+	}
+	var hugeCurScan money.CurrencyCast
+	if err := hugeCurScan.Scan(make([]byte, 200)); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("CurrencyCast.Scan huge bytes: expected ErrLimitExceeded, got %v", err)
+	}
+
+	// 9. EncodeMoneyCast rejects >512-digit amounts so writes never produce unreadable payloads.
+	max512 := money.MustDecimal(strings.Repeat("9", 512))
+	over512, err := money.FromDecimal(max512, usd, true) // 514 digits after *100
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := money.EncodeMoneyCast(over512); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("EncodeMoneyCast(>512 digits) expected ErrLimitExceeded, got %v", err)
+	}
+
+	// 10. Decimal.UnmarshalJSON early size cap and strict EOF check.
+	var d money.Decimal
+	if err := d.UnmarshalJSON([]byte(`"` + strings.Repeat("1", 2000) + `"`)); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("Decimal.UnmarshalJSON oversized quoted: got %v", err)
+	}
+	for _, trailing := range []string{"123 456", "123]", "123,456"} {
+		if err := d.UnmarshalJSON([]byte(trailing)); !errors.Is(err, money.ErrUnexpectedAmount) {
+			t.Errorf("Decimal.UnmarshalJSON(%q) expected ErrUnexpectedAmount, got %v", trailing, err)
+		}
+	}
+
+	// 11. Custom currency metadata and separator overrides are bounded.
+	if _, err := money.NewCurrencySpec(money.CurrencySpec{
+		Code: "BIG", Name: "Big", Subunit: 100, Precision: 2, ThousandsSeparator: strings.Repeat(",", 32),
+	}); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("expected ErrLimitExceeded for huge separator, got %v", err)
+	}
+	if _, err := u100.FormatLocale("en_US", money.WithGroupingSeparator(strings.Repeat(",", 32))); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("expected ErrLimitExceeded for huge grouping override, got %v", err)
+	}
+
+	// 12. Replacing *DefaultRegistry() does not affect other callers.
+	regCopy := money.DefaultRegistry()
+	*regCopy = money.Registry{}
+	if money.DefaultRegistry().Len() != 171 {
+		t.Fatalf("DefaultRegistry was mutated through returned pointer: len=%d", money.DefaultRegistry().Len())
+	}
+
+	// 13. Full MutableMoney arithmetic coverage.
+	mm := u100.Mutable()
+	if _, err := mm.Add(u100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.AddDecimal(money.DecimalFromInt(50)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.Subtract(u100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.SubtractDecimal(money.DecimalFromInt(25)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.Multiply(money.DecimalFromInt(2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.Divide(money.DecimalFromInt(5)); err != nil {
+		t.Fatal(err)
+	}
+	if mm.Immutable().Amount().String() != "50" {
+		t.Fatalf("MutableMoney chain = %s, want 50", mm.Immutable().Amount())
+	}
+
+	// 14. Full 171-currency table completeness check.
+	all := money.DefaultCurrencies()
+	if len(all) != 171 {
+		t.Fatalf("len(DefaultCurrencies) = %d, want 171", len(all))
+	}
+	for code, cur := range all {
+		if !cur.Valid() || cur.Code() != code || cur.Name() == "" || cur.Subunit() <= 0 || cur.Precision() < 0 {
+			t.Errorf("invalid built-in currency %q: %+v", code, cur)
+		}
+	}
+}

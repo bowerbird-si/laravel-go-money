@@ -137,3 +137,33 @@ func TestLaravelBladeIntegrationUsesAppConfig(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestBladeComponentPropAndSlotCollisionCannotShadowOutput(t *testing.T) {
+	engine := goblade.New(blademoney.Options(nil)...)
+	for _, tc := range []struct {
+		name string
+		tpl  string
+		want string
+	}{
+		{"money text prop", `<x-money amount="500" text="hijack" />`, `$5.00`},
+		{"money Text prop", `<x-money amount="500" Text="hijack" />`, `$5.00`},
+		{"money text slot", `<x-money amount="500"><x-slot:text>hijack</x-slot></x-money>`, `$5.00`},
+		{"currency text prop", `<x-currency currency="USD" text="hijack" />`, `USD (US Dollar)`},
+		{"currency text slot", `<x-currency currency="USD"><x-slot:text>hijack</x-slot></x-currency>`, `USD (US Dollar)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := engine.RenderString(tc.tpl, nil)
+			if err != nil {
+				t.Fatalf("RenderString(%q): %v", tc.tpl, err)
+			}
+			if got != tc.want {
+				t.Errorf("RenderString(%q) = %q, want %q", tc.tpl, got, tc.want)
+			}
+		})
+	}
+
+	// Explicit invalid Currency{} passed to helper must fail closed.
+	if _, err := engine.RenderString(`{{ money(500, badCur) }}`, map[string]any{"badCur": money.Currency{}}); err == nil {
+		t.Fatal("expected error for invalid zero-value money.Currency{} in money() helper")
+	}
+}

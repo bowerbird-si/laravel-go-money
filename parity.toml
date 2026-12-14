@@ -273,6 +273,7 @@ status = "covered"
 core = false
 tests = [
   "money_test.go::TestMoneyConstructionParsingAndArithmetic",
+  "money_test.go::TestGateHardeningRegressions",
 ]
 
 [[ability]]
@@ -435,8 +436,9 @@ tests = [
 [[ability]]
 id = "money.format_for_humans"
 upstream = "Money::formatForHumans(?string $locale = null, ?Closure $callback = null)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "Uses laravel-go-format powers-of-1000 K/M/B/T/Q abbreviations rather than ICU compact-short decimal tables (differs in East Asian myriad locales such as zh_CN and ja_JP)."
 tests = [
   "conformance_core_test.go::TestConformanceMoneyFormat",
   "testdata/conformance/money-format.json#format-humans-usd-en-us",
@@ -565,6 +567,7 @@ core = true
 tests = [
   "laravelmoney/laravelmoney_test.go::TestPackageDefaultsHelpersAndEnv",
   "laravelmoney/laravelmoney_test.go::TestInvalidDefaultCurrencyFailsStartup",
+  "laravelmoney/laravelmoney_test.go::TestInvalidLocaleFailsStartupAndRegistrySnapshotIsolated",
   "blademoney/blademoney_test.go::TestLaravelBladeIntegrationUsesAppConfig",
 ]
 

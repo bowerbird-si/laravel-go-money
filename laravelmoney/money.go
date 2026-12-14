@@ -114,8 +114,9 @@ type Service struct {
 	currencyRuleMessage string
 }
 
-// Registry returns the application's immutable currency registry.
-func (s *Service) Registry() *money.Registry { return s.registry }
+// Registry returns an independent handle over the application's immutable
+// currency registry so callers cannot replace the service's pointer target.
+func (s *Service) Registry() *money.Registry { return s.registry.Snapshot() }
 
 // Config returns a copy of the validated Config.
 func (s *Service) Config() Config { return s.config.clone() }
@@ -187,9 +188,10 @@ func (s *Service) MoneyAny(amount any, args ...any) (money.Money, error) {
 				opts = append(opts, WithCurrency(cur))
 			}
 		case money.Currency:
-			if cur.Valid() {
-				opts = append(opts, WithCurrency(cur.Code()))
+			if !cur.Valid() {
+				return money.Money{}, fmt.Errorf("%w: invalid currency value", money.ErrInvalidCurrency)
 			}
+			opts = append(opts, WithCurrency(cur.Code()))
 		default:
 			return money.Money{}, fmt.Errorf("%w: currency argument must be a string, got %T", money.ErrInvalidCurrency, args[0])
 		}

@@ -41,9 +41,24 @@ type CurrencySpec struct {
 
 // NewCurrencySpec validates spec and returns an immutable Currency.
 func NewCurrencySpec(spec CurrencySpec) (Currency, error) {
+	if len(spec.Code) > maxCurrencyCodeInputBytes {
+		return Currency{}, fmt.Errorf("%w: currency code exceeds %d bytes", ErrLimitExceeded, maxCurrencyCodeInputBytes)
+	}
 	code := strings.ToUpper(strings.TrimSpace(spec.Code))
 	if code == "" || len(code) > 16 {
-		return Currency{}, fmt.Errorf("%w: currency code %q must be 1..16 characters", ErrInvalidCurrency, spec.Code)
+		return Currency{}, fmt.Errorf("%w: currency code %q must be 1..16 characters", ErrInvalidCurrency, truncateDiag(spec.Code))
+	}
+	if len(spec.Name) > maxCurrencyNameBytes {
+		return Currency{}, fmt.Errorf("%w: currency %q name exceeds %d bytes", ErrLimitExceeded, code, maxCurrencyNameBytes)
+	}
+	if len(spec.Symbol) > maxCurrencySymbolBytes {
+		return Currency{}, fmt.Errorf("%w: currency %q symbol exceeds %d bytes", ErrLimitExceeded, code, maxCurrencySymbolBytes)
+	}
+	if len(spec.DecimalMark) > maxSeparatorBytes {
+		return Currency{}, fmt.Errorf("%w: currency %q decimal mark exceeds %d bytes", ErrLimitExceeded, code, maxSeparatorBytes)
+	}
+	if len(spec.ThousandsSeparator) > maxSeparatorBytes {
+		return Currency{}, fmt.Errorf("%w: currency %q thousands separator exceeds %d bytes", ErrLimitExceeded, code, maxSeparatorBytes)
 	}
 	if spec.Subunit <= 0 {
 		return Currency{}, fmt.Errorf("%w: currency %q subunit must be positive, got %d", ErrInvalidCurrency, code, spec.Subunit)
@@ -222,10 +237,21 @@ var defaultRegistryOnce = sync.OnceValue(func() *Registry {
 	return &Registry{currencies: m, codes: codes}
 })
 
-// DefaultRegistry returns the built-in immutable registry containing all 171
-// ISO 4217 currencies from akaunting/laravel-money v6.1.0.
+// DefaultRegistry returns a fresh Registry handle over the built-in 171
+// ISO 4217 currencies from akaunting/laravel-money v6.1.0. Replacing the
+// returned struct through its pointer cannot affect other callers.
 func DefaultRegistry() *Registry {
-	return defaultRegistryOnce()
+	base := defaultRegistryOnce()
+	return &Registry{currencies: base.currencies, codes: base.codes}
+}
+
+// Snapshot returns an independent Registry handle sharing r's immutable backing
+// maps, so callers cannot replace r through the returned pointer.
+func (r *Registry) Snapshot() *Registry {
+	if r == nil {
+		return nil
+	}
+	return &Registry{currencies: r.currencies, codes: r.codes}
 }
 
 // NewRegistry constructs an immutable Registry from specs. Keys in specs are
@@ -270,17 +296,29 @@ func NewRegistryFromCurrencies(currencies map[string]Currency) (*Registry, error
 }
 
 // Lookup looks up a currency by code after trimming whitespace and uppercasing
-// ASCII characters (PHP: new Currency($code)). Returns ErrInvalidCurrency if unknown.
+// ASCII characters (PHP: new Currency($code)). Returns ErrInvalidCurrency if unknown
+// or ErrLimitExceeded if code exceeds 64 bytes.
 func (r *Registry) Lookup(code string) (Currency, error) {
+	if len(code) > maxCurrencyCodeInputBytes {
+		return Currency{}, fmt.Errorf("%w: currency code exceeds %d bytes", ErrLimitExceeded, maxCurrencyCodeInputBytes)
+	}
 	if r == nil {
-		return Currency{}, fmt.Errorf("%w: %q", ErrInvalidCurrency, code)
+		return Currency{}, fmt.Errorf("%w: %q", ErrInvalidCurrency, truncateDiag(code))
 	}
 	normalized := strings.ToUpper(strings.TrimSpace(code))
 	c, ok := r.currencies[normalized]
 	if !ok {
-		return Currency{}, fmt.Errorf("%w: %q", ErrInvalidCurrency, normalized)
+		return Currency{}, fmt.Errorf("%w: %q", ErrInvalidCurrency, truncateDiag(normalized))
 	}
 	return c, nil
+}
+
+func truncateDiag(s string) string {
+	const maxDiag = 32
+	if len(s) <= maxDiag {
+		return s
+	}
+	return s[:maxDiag] + "..."
 }
 
 // Contains reports whether code exists in the registry using case-insensitive

@@ -104,3 +104,72 @@ func FuzzCurrencyLookup(f *testing.F) {
 		_, _ = c.MarshalJSON()
 	})
 }
+
+func FuzzDecimalUnmarshalJSON(f *testing.F) {
+	for _, seed := range []string{
+		`0`, `-12.34`, `"1000.50"`, `1e5`, `null`, `""`, `123 456`, `123]`, `"−10"`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var d money.Decimal
+		if err := d.UnmarshalJSON(raw); err != nil {
+			return
+		}
+		out, err := d.MarshalJSON()
+		if err != nil {
+			t.Fatalf("MarshalJSON failed: %v", err)
+		}
+		var d2 money.Decimal
+		if err := d2.UnmarshalJSON(out); err != nil {
+			t.Fatalf("round-trip UnmarshalJSON(%q) failed: %v", out, err)
+		}
+		if !d.Equal(d2) {
+			t.Fatalf("round-trip mismatch: %s != %s", d, d2)
+		}
+	})
+}
+
+func FuzzCurrencyCastScan(f *testing.F) {
+	for _, seed := range []string{"USD", "eur", "  TRY  ", "", "UNKNOWN", "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"} {
+		f.Add(seed, []byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, s string, b []byte) {
+		var c1, c2 money.CurrencyCast
+		if err := c1.Scan(s); err == nil {
+			if _, err := c1.Value(); err != nil {
+				t.Fatalf("CurrencyCast.Value failed after Scan(string): %v", err)
+			}
+		}
+		if err := c2.Scan(b); err == nil {
+			if _, err := c2.Value(); err != nil {
+				t.Fatalf("CurrencyCast.Value failed after Scan([]byte): %v", err)
+			}
+		}
+	})
+}
+
+func FuzzFormatLocale(f *testing.F) {
+	for _, seed := range []struct {
+		loc  string
+		frac int
+	}{
+		{"en_US", 2},
+		{"en-GB", 0},
+		{"de_DE", 2},
+		{"fr_FR_POSIX", 3},
+		{"", 2},
+		{"invalid_locale_tag", 2},
+		{"a_b_c_d_e_f_g_h_i", 2},
+		{"en_US", -1},
+		{"en_US", 99999},
+	} {
+		f.Add(seed.loc, seed.frac)
+	}
+	usd := money.MustCurrency("USD")
+	m, _ := money.New(-12345, usd)
+	f.Fuzz(func(t *testing.T, locale string, frac int) {
+		_, _ = m.FormatLocale(locale, money.WithMaxFractionDigits(frac))
+		_, _ = m.FormatForHumans(locale, money.WithMaxFractionDigits(frac))
+	})
+}

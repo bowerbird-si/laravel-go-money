@@ -63,10 +63,15 @@ func (m Money) AllocateDecimal(ratios []Decimal) ([]Money, error) {
 		remainder = remainder.Sub(shareDec)
 	}
 
-	// Because floor(x_i) <= x_i < floor(x_i) + 1 and sum(x_i) == amount,
-	// we always have 0 <= remainder < len(ratios) strictly.
+	// Because floor(x_i) <= x_i < floor(x_i) + 1 for every non-zero weight and
+	// zero-weight entries contribute 0 to both x_i and floor(x_i), we always have
+	// 0 <= remainder < count(non-zero ratios) strictly. Skipping zero-weight
+	// recipients ensures a zero-weight entry never receives remainder cents.
 	one := DecimalFromInt(1)
 	for i := 0; remainder.IsPositive() && i < len(results); i++ {
+		if ratios[i].IsZero() {
+			continue
+		}
 		increment := one
 		if remainder.Cmp(one) < 0 {
 			increment = remainder

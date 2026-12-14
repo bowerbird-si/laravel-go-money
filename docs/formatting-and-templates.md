@@ -18,7 +18,7 @@ These methods format using the `Currency`'s own symbol, `SymbolFirst`, `DecimalM
 
 - **Default locale:** passing `""` uses `money.DefaultLocale` (`"en_GB"`). Hyphens are normalized to underscores (`"en-US"` -> `"en_US"`).
 - **`FormatLocale(locale, opts...)`:** formats using ICU currency patterns (symbol placement, narrow/non-breaking spaces, locale monetary separators) while rounding exact decimals without `float64` loss.
-- **`FormatForHumans(locale, opts...)`:** formats compact short amounts (such as `"$1.55K"`, `"€1,55K"`, `"$1.23M"`, `"$1.23B"`) using the currency's prefix, suffix, decimal mark, and precision.
+- **`FormatForHumans(locale, opts...)`:** formats compact short amounts (such as `"$1.55K"`, `"€1,55K"`, `"$1.23M"`, `"$1.23B"`) using `laravel-go-format` powers-of-1000 `K/M/B/T/Q` abbreviations with the currency's prefix, suffix, decimal mark, and precision. Unlike PHP's ICU compact-short decimal formatter, it does not switch to myriad (10,000) grouping in East Asian locales such as `zh_CN` or `ja_JP`.
 
 Customize formatting with functional options instead of mutating a formatter callback:
 
@@ -68,4 +68,6 @@ blade.Package(
 {{ currency("EUR") }}
 ```
 
-All rendered text from directives, components, and helpers is HTML-escaped.
+Directives (`@money`, `@currency`) and components (`<x-money>`, `<x-currency>`) always HTML-escape their output. Shared `money()` and `currency()` helpers return plain Go strings that Blade escapes in standard `{{ ... }}` echoes; do not use them inside raw `{!! ... !!}` echoes with untrusted currency metadata.
+
+**Exact template amounts:** Blade numeric literals with decimals (for example `100.5`) are evaluated by Goblade as `float64` before `blademoney` converts them to `money.Decimal`. When callers need end-to-end exact decimal input without float literal rounding, pass a `money.Money`, a `money.Decimal`, an integer minor unit, or a quoted string such as `"100.50"`.

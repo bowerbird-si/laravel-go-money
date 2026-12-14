@@ -3,7 +3,12 @@
 //
 // It ports Akaunting\Money's @money and @currency Blade directives, <x-money>
 // and <x-currency> Blade components, and money() / currency() template helpers
-// on top of github.com/bowerbird-si/goblade. All rendered text is HTML-escaped.
+// on top of github.com/bowerbird-si/goblade.
+//
+// Directives and components always HTML-escape their rendered output. The
+// shared money() and currency() helpers return plain Go strings that Blade
+// escapes when used in standard {{ ... }} echoes; do not emit them through raw
+// {!! ... !!} echoes when custom currency metadata may be untrusted.
 //
 // Community package, not affiliated with Laravel.
 package blademoney

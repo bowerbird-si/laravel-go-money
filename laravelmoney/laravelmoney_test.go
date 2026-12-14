@@ -198,3 +198,48 @@ func TestInvalidDefaultCurrencyFailsStartup(t *testing.T) {
 		t.Fatal("expected startup error for unknown default currency")
 	}
 }
+
+func TestInvalidLocaleFailsStartupAndRegistrySnapshotIsolated(t *testing.T) {
+	_, err := laravel.New(laravel.Options{
+		Env: config.NewEnv(map[string]string{"APP_BASE_PATH": t.TempDir()}),
+		Packages: []laravel.Package{
+			laravelmoney.New(func(cfg *laravelmoney.Config) {
+				cfg.Locale = "zz_ZZ_INVALID"
+			}),
+		},
+	})
+	if err == nil {
+		t.Fatal("expected startup error for unsupported locale")
+	}
+
+	app, err := laravel.New(laravel.Options{
+		Env:      config.NewEnv(map[string]string{"APP_BASE_PATH": t.TempDir(), "APP_URL": "https://example.test"}),
+		Packages: []laravel.Package{laravelmoney.New()},
+		Routes: laravel.Routes{
+			API: func(route *routing.Router, _ *config.Config) {
+				route.Get("/iso", func(r *web.Request) *web.Response {
+					svc := laravelmoney.From(r.Context())
+					reg := svc.Registry()
+					*reg = money.Registry{}
+					if svc.Registry().Len() != 171 {
+						t.Errorf("service registry mutated through pointer: len=%d", svc.Registry().Len())
+					}
+					if _, err := svc.MoneyAny(100, money.Currency{}); err == nil {
+						t.Errorf("expected error for zero-value money.Currency{} in MoneyAny")
+					}
+					return web.Text("ok")
+				})
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("laravel.New: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://example.test/api/iso", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}

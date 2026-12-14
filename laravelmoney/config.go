@@ -139,5 +139,8 @@ func (c Config) validate(reg *money.Registry) error {
 			return fmt.Errorf("default currency %q is not in configured currencies: %w", c.DefaultCurrency, err)
 		}
 	}
+	if err := money.ValidateLocale(c.Locale); err != nil {
+		return fmt.Errorf("invalid configured locale %q: %w", c.Locale, err)
+	}
 	return nil
 }

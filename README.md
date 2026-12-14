@@ -55,7 +55,7 @@ Follows [akaunting/laravel-money](https://github.com/akaunting/laravel-money) 6.
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| full | 44 | 41 | 3 | 0 | 174 | 2026-12-14 |
+| full | 44 | 40 | 4 | 0 | 174 | 2026-12-14 |
 
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-go-money/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
@@ -65,10 +65,12 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 - **Exact decimal arithmetic instead of `float64`:** amounts, rates, rounding, and allocation use `Decimal` (`math/big.Int` and integer scale) and exact rationals so IEEE-754 float drift never occurs.
 - **No global mutable currency or locale state:** custom currencies live in immutable `*money.Registry` values and per-application `laravelmoney.Package` services; locale is passed explicitly or resolved from `context.Context`.
 - **Static typing replaces PHP `Macroable` and magic `__callStatic`:** use `money.NewCurrency("USD")` / `money.FromCode(500, "USD", false)` and ordinary Go functions or wrapper types instead of runtime macros (`currency.macroable`, `money.macroable`).
-- **Typed Go configuration instead of `vendor:publish`:** `laravelmoney.New(...)` reads `MONEY_DEFAULTS_*` environment variables and Go callbacks instead of publishing a PHP `config/money.php` file (`provider.publish_config`).
+- **Typed Go configuration and rules instead of PHP container strings:** `laravelmoney.New(...)` reads `MONEY_DEFAULTS_*` environment variables and Go callbacks instead of publishing a PHP `config/money.php` file (`provider.publish_config`), and provides typed validation rules and the optional `blademoney` package rather than string validator names or a `money::` view namespace.
+- **Compact formatting uses powers of 1,000:** `FormatForHumans` builds on `laravel-go-format` `K/M/B/T/Q` abbreviations rather than ICU compact-short decimal tables, differing from PHP in East Asian myriad locales such as `zh_CN` and `ja_JP` (`money.format_for_humans`).
+- **Allocation skips zero-weight recipients:** remainder minor units are distributed only to non-zero weights so a zero-weight recipient never receives cents.
 - **Typed `FormatOption` instead of raw `NumberFormatter` callbacks:** configure `FormatLocale` and `FormatForHumans` with `WithMaxFractionDigits`, `WithMinFractionDigits`, `WithDecimalSeparator`, `WithGroupingSeparator`, `WithFormatRoundingMode`, and `WithICU`.
-- **HTML escaping in Blade directives:** `blademoney` HTML-escapes rendered output in `@money` and `@currency` as well as `<x-money>`, `<x-currency>`, and shared helpers.
-- **Bounded input parsing:** numeric strings, decimal precision, cast payloads, and allocation ratio slices enforce upper bounds and fail closed with `ErrLimitExceeded`.
+- **HTML escaping in Blade directives and components:** `blademoney` always HTML-escapes rendered output in `@money`, `@currency`, `<x-money>`, and `<x-currency>`; shared `money()` and `currency()` helpers rely on standard `{{ ... }}` escaping.
+- **Bounded input parsing and strict cast decoding:** numeric strings, decimal precision, locale tags, custom separators, cast payloads, and allocation ratio slices enforce upper bounds and fail closed with `ErrLimitExceeded`; `DecodeMoneyCast` uses the strict `Decimal` grammar for quoted amounts.
 
 ## Installation and configuration
 
@@ -87,7 +89,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-money/blob/main/docs/
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-30 tests · 174 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+33 tests · 174 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

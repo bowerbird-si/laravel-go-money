@@ -166,7 +166,11 @@ func moneyDirectiveOption(resolve configResolver) goblade.Option {
 		if err != nil {
 			return goblade.HTML{}, err
 		}
-		return goblade.TrustedHTML(html.EscapeString(rendered)), nil
+		escaped := html.EscapeString(rendered)
+		if err := ctx.ChargeWork(len(escaped) + 1); err != nil {
+			return goblade.HTML{}, err
+		}
+		return goblade.TrustedHTML(escaped), nil
 	})
 }
 
@@ -190,7 +194,11 @@ func currencyDirectiveOption(resolve configResolver) goblade.Option {
 		if err != nil {
 			return goblade.HTML{}, err
 		}
-		return goblade.TrustedHTML(html.EscapeString(rendered)), nil
+		escaped := html.EscapeString(rendered)
+		if err := ctx.ChargeWork(len(escaped) + 1); err != nil {
+			return goblade.HTML{}, err
+		}
+		return goblade.TrustedHTML(escaped), nil
 	})
 }
 
@@ -200,7 +208,7 @@ type renderedTextComponent struct {
 
 func (c *renderedTextComponent) ShouldRender() bool { return true }
 func (c *renderedTextComponent) Text() string       { return c.text }
-func (c *renderedTextComponent) Template() string   { return "{{ Text() }}" }
+func (c *renderedTextComponent) Template() string   { return "{{ component.Text() }}" }
 
 func moneyComponentOption(resolve configResolver) goblade.Option {
 	return goblade.WithComponent("money", func(ctx *goblade.ComponentContext) (goblade.Component, error) {
@@ -227,6 +235,11 @@ func moneyComponentOption(resolve configResolver) goblade.Option {
 		if err != nil {
 			return nil, err
 		}
+		if ctx.DirectiveContext != nil {
+			if err := ctx.ChargeWork(len(rendered) + 1); err != nil {
+				return nil, err
+			}
+		}
 		return &renderedTextComponent{text: rendered}, nil
 	})
 }
@@ -245,6 +258,11 @@ func currencyComponentOption(resolve configResolver) goblade.Option {
 		rendered, err := renderCurrency(rc, ctx.Props["currency"])
 		if err != nil {
 			return nil, err
+		}
+		if ctx.DirectiveContext != nil {
+			if err := ctx.ChargeWork(len(rendered) + 1); err != nil {
+				return nil, err
+			}
 		}
 		return &renderedTextComponent{text: rendered}, nil
 	})
@@ -327,9 +345,10 @@ func renderMoney(rc resolvedConfig, amountArg, currencyArg, convertArg any) (str
 				code = v
 			}
 		case money.Currency:
-			if v.Valid() {
-				code = v.Code()
+			if !v.Valid() {
+				return "", fmt.Errorf("%w: invalid currency value", money.ErrInvalidCurrency)
 			}
+			code = v.Code()
 		default:
 			return "", fmt.Errorf("%w: currency must be a string, got %T", money.ErrInvalidCurrency, currencyArg)
 		}

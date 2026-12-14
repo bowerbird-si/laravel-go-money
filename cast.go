@@ -32,8 +32,14 @@ func (mc *MoneyCast) Scan(src any) error {
 	var raw string
 	switch v := src.(type) {
 	case string:
+		if len(v) > maxCastPayloadBytes {
+			return fmt.Errorf("%w: cast payload exceeds %d bytes", ErrLimitExceeded, maxCastPayloadBytes)
+		}
 		raw = v
 	case []byte:
+		if len(v) > maxCastPayloadBytes {
+			return fmt.Errorf("%w: cast payload exceeds %d bytes", ErrLimitExceeded, maxCastPayloadBytes)
+		}
 		raw = string(v)
 	default:
 		return fmt.Errorf("%w: expected string JSON payload, got %T", ErrUnexpectedValue, src)
@@ -51,10 +57,17 @@ func (mc *MoneyCast) Scan(src any) error {
 }
 
 // EncodeMoneyCast serializes m to `{"amount":<exact>,"currency":"<CODE>"}`
-// matching PHP MoneyCast::set.
+// matching PHP MoneyCast::set. Enforces the same digit, scale, and payload byte
+// bounds as DecodeMoneyCast so a successful write always round-trips cleanly.
 func EncodeMoneyCast(m Money) (string, error) {
 	if err := m.assertValid(); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUnexpectedValue, err)
+	}
+	if decimalDigitLen(m.amount.coeff) > maxDecimalDigits {
+		return "", fmt.Errorf("%w: amount exceeds %d digits", ErrLimitExceeded, maxDecimalDigits)
+	}
+	if m.amount.scale > maxDecimalScale {
+		return "", fmt.Errorf("%w: amount scale exceeds %d", ErrLimitExceeded, maxDecimalScale)
 	}
 	payload := struct {
 		Amount   Decimal `json:"amount"`
@@ -67,14 +80,19 @@ func EncodeMoneyCast(m Money) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUnexpectedValue, err)
 	}
+	if len(b) > maxCastPayloadBytes {
+		return "", fmt.Errorf("%w: encoded cast payload exceeds %d bytes", ErrLimitExceeded, maxCastPayloadBytes)
+	}
 	return string(b), nil
 }
 
 // DecodeMoneyCast decodes a JSON string `{"amount":...,"currency":"..."}` using
 // reg (or DefaultRegistry when reg is nil), matching PHP MoneyCast::get.
+// Quoted and numeric amounts are both parsed with the strict Decimal grammar
+// so unrecognized characters or Unicode minus signs cannot silently alter values.
 func DecodeMoneyCast(raw string, reg *Registry) (Money, error) {
-	if len(raw) > maxInputBytes*4 {
-		return Money{}, fmt.Errorf("%w: cast payload exceeds limit", ErrLimitExceeded)
+	if len(raw) > maxCastPayloadBytes {
+		return Money{}, fmt.Errorf("%w: cast payload exceeds %d bytes", ErrLimitExceeded, maxCastPayloadBytes)
 	}
 	if reg == nil {
 		reg = DefaultRegistry()
@@ -112,13 +130,6 @@ func DecodeMoneyCast(raw string, reg *Registry) (Money, error) {
 	if len(trimmedAmt) == 0 || bytes.Equal(trimmedAmt, []byte("null")) {
 		return Money{}, fmt.Errorf("%w: amount must not be null", ErrUnexpectedValue)
 	}
-	if trimmedAmt[0] == '"' {
-		var amtStr string
-		if err := json.Unmarshal(trimmedAmt, &amtStr); err != nil {
-			return Money{}, fmt.Errorf("%w: invalid amount string", ErrUnexpectedValue)
-		}
-		return Parse(amtStr, c, false)
-	}
 	var amtDec Decimal
 	if err := amtDec.UnmarshalJSON(trimmedAmt); err != nil {
 		return Money{}, err
@@ -148,8 +159,14 @@ func (cc *CurrencyCast) Scan(src any) error {
 	var raw string
 	switch v := src.(type) {
 	case string:
+		if len(v) > maxCurrencyCodeInputBytes {
+			return fmt.Errorf("%w: currency code exceeds %d bytes", ErrLimitExceeded, maxCurrencyCodeInputBytes)
+		}
 		raw = v
 	case []byte:
+		if len(v) > maxCurrencyCodeInputBytes {
+			return fmt.Errorf("%w: currency code exceeds %d bytes", ErrLimitExceeded, maxCurrencyCodeInputBytes)
+		}
 		raw = string(v)
 	default:
 		return fmt.Errorf("%w: expected string currency code, got %T", ErrUnexpectedValue, src)
@@ -177,6 +194,9 @@ func EncodeCurrencyCast(c Currency) (string, error) {
 // DecodeCurrencyCast looks up raw in reg (or DefaultRegistry when reg is nil)
 // matching PHP CurrencyCast::get.
 func DecodeCurrencyCast(raw string, reg *Registry) (Currency, error) {
+	if len(raw) > maxCurrencyCodeInputBytes {
+		return Currency{}, fmt.Errorf("%w: currency code exceeds %d bytes", ErrLimitExceeded, maxCurrencyCodeInputBytes)
+	}
 	if reg == nil {
 		reg = DefaultRegistry()
 	}

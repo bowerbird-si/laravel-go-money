@@ -72,13 +72,24 @@ func FromDecimal(amount Decimal, currency Currency, convert bool) (Money, error)
 	}, nil
 }
 
-// FromMoney copies the amount of existing into targetCurrency, multiplying by
-// targetCurrency.Subunit() when convert is true (matching PHP new Money($money, $currency, $convert)).
+// FromMoney copies the exact amount of existing into targetCurrency, multiplying
+// by targetCurrency.Subunit() when convert is true, matching PHP
+// new Money($money, $currency, $convert) without rounding away fractional minor units.
 func FromMoney(existing Money, targetCurrency Currency, convert bool) (Money, error) {
 	if !existing.currency.Valid() {
 		return Money{}, fmt.Errorf("%w: source money has invalid currency", ErrInvalidCurrency)
 	}
-	return FromDecimal(existing.amount, targetCurrency, convert)
+	if !targetCurrency.Valid() {
+		return Money{}, fmt.Errorf("%w: target currency is invalid", ErrInvalidCurrency)
+	}
+	amt := existing.amount.clone()
+	if convert {
+		amt = amt.Mul(DecimalFromInt(int64(targetCurrency.subunit)))
+	}
+	return Money{
+		amount:   amt,
+		currency: targetCurrency,
+	}, nil
 }
 
 // FromCode looks up currencyCode in DefaultRegistry and constructs Money from
@@ -149,11 +160,15 @@ func NewWithCallable(fn func() (Decimal, error), currency Currency, convert bool
 }
 
 // parseAmountString mirrors PHP Money::parseAmountFromString without regex
-// compilation overhead or float64 conversion.
+// compilation overhead or float64 conversion. Unicode minus/dash lookalikes are
+// rejected rather than stripped so a negative display amount cannot silently flip positive.
 func parseAmountString(raw string, c Currency) (Decimal, bool, error) {
 	s := raw
 	if c.symbol != "" {
 		s = strings.ReplaceAll(s, c.symbol, "")
+	}
+	if strings.ContainsAny(s, "\u2212\u2013\u2014\uFE63\uFF0D") {
+		return Decimal{}, false, fmt.Errorf("%w: unsupported Unicode minus sign in %q", ErrUnexpectedAmount, truncateDiag(raw))
 	}
 
 	thousands := c.thousandsSeparator
@@ -289,34 +304,49 @@ func (m Money) Compare(other Money) (int, error) {
 }
 
 // Equals reports whether m and other have the same currency and equal amounts
-// (PHP: Money::equals). Returns ErrCurrencyMismatch if currencies differ.
+// (PHP: Money::equals). Returns false and ErrCurrencyMismatch if currencies differ.
 func (m Money) Equals(other Money) (bool, error) {
 	cmp, err := m.Compare(other)
-	return cmp == 0, err
+	if err != nil {
+		return false, err
+	}
+	return cmp == 0, nil
 }
 
 // GreaterThan reports whether m > other (PHP: Money::greaterThan).
 func (m Money) GreaterThan(other Money) (bool, error) {
 	cmp, err := m.Compare(other)
-	return cmp > 0, err
+	if err != nil {
+		return false, err
+	}
+	return cmp > 0, nil
 }
 
 // GreaterThanOrEqual reports whether m >= other (PHP: Money::greaterThanOrEqual).
 func (m Money) GreaterThanOrEqual(other Money) (bool, error) {
 	cmp, err := m.Compare(other)
-	return cmp >= 0, err
+	if err != nil {
+		return false, err
+	}
+	return cmp >= 0, nil
 }
 
 // LessThan reports whether m < other (PHP: Money::lessThan).
 func (m Money) LessThan(other Money) (bool, error) {
 	cmp, err := m.Compare(other)
-	return cmp < 0, err
+	if err != nil {
+		return false, err
+	}
+	return cmp < 0, nil
 }
 
 // LessThanOrEqual reports whether m <= other (PHP: Money::lessThanOrEqual).
 func (m Money) LessThanOrEqual(other Money) (bool, error) {
 	cmp, err := m.Compare(other)
-	return cmp <= 0, err
+	if err != nil {
+		return false, err
+	}
+	return cmp <= 0, nil
 }
 
 // Convert converts m to target currency by multiplying m.Amount() by ratio and
@@ -528,6 +558,21 @@ func (mm *MutableMoney) Add(other Money, modes ...RoundingMode) (*MutableMoney, 
 	return mm, nil
 }
 
+// AddDecimal adds a raw minor-unit Decimal delta to mm in place using mode
+// (defaults to RoundHalfUp when omitted).
+func (mm *MutableMoney) AddDecimal(addend Decimal, modes ...RoundingMode) (*MutableMoney, error) {
+	mode := RoundHalfUp
+	if len(modes) > 0 {
+		mode = modes[0]
+	}
+	next, err := mm.money.AddDecimal(addend, mode)
+	if err != nil {
+		return nil, err
+	}
+	mm.money = next
+	return mm, nil
+}
+
 // Subtract subtracts other from mm in place using mode (defaults to RoundHalfUp).
 func (mm *MutableMoney) Subtract(other Money, modes ...RoundingMode) (*MutableMoney, error) {
 	mode := RoundHalfUp
@@ -535,6 +580,21 @@ func (mm *MutableMoney) Subtract(other Money, modes ...RoundingMode) (*MutableMo
 		mode = modes[0]
 	}
 	next, err := mm.money.SubtractWithMode(other, mode)
+	if err != nil {
+		return nil, err
+	}
+	mm.money = next
+	return mm, nil
+}
+
+// SubtractDecimal subtracts a raw minor-unit Decimal delta from mm in place using
+// mode (defaults to RoundHalfUp when omitted).
+func (mm *MutableMoney) SubtractDecimal(subtrahend Decimal, modes ...RoundingMode) (*MutableMoney, error) {
+	mode := RoundHalfUp
+	if len(modes) > 0 {
+		mode = modes[0]
+	}
+	next, err := mm.money.SubtractDecimal(subtrahend, mode)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/big"
 	"strconv"
 	"strings"
@@ -11,12 +12,20 @@ import (
 
 const (
 	// Safety bounds against CPU/memory exhaustion from untrusted inputs.
-	maxInputBytes       = 1024
-	maxDecimalDigits    = 512
-	maxDecimalScale     = 1000
-	maxRoundingPlaces   = 100
-	maxCurrencyScale    = 18
-	maxAllocationRatios = 100_000
+	maxInputBytes             = 1024
+	maxCastPayloadBytes       = 4096
+	maxCurrencyCodeInputBytes = 64
+	maxLocaleBytes            = 64
+	maxLocaleSubtags          = 8
+	maxCurrencyNameBytes      = 128
+	maxCurrencySymbolBytes    = 32
+	maxSeparatorBytes         = 16
+	maxFormattedBytes         = 4096
+	maxDecimalDigits          = 512
+	maxDecimalScale           = 1000
+	maxRoundingPlaces         = 100
+	maxCurrencyScale          = 18
+	maxAllocationRatios       = 100_000
 )
 
 var (
@@ -368,10 +377,12 @@ func (d Decimal) String() string {
 }
 
 // FixedParts returns the sign, whole integer digits, and exact fractional digits
-// padded or truncated after rounding to precision (precision >= 0) using RoundHalfUp.
+// padded or truncated after rounding to precision (clamped to [0, 100]) using RoundHalfUp.
 func (d Decimal) FixedParts(precision int) (negative bool, whole string, frac string) {
 	if precision < 0 {
 		precision = 0
+	} else if precision > maxRoundingPlaces {
+		precision = maxRoundingPlaces
 	}
 	rounded, err := d.Round(precision, RoundHalfUp)
 	if err != nil {
@@ -416,6 +427,9 @@ func (d Decimal) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON decodes a JSON number or quoted decimal string into d without
 // passing through float64.
 func (d *Decimal) UnmarshalJSON(data []byte) error {
+	if len(data) > maxInputBytes {
+		return fmt.Errorf("%w: decimal JSON input exceeds %d bytes", ErrLimitExceeded, maxInputBytes)
+	}
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return fmt.Errorf("%w: null or empty decimal", ErrUnexpectedAmount)
@@ -432,7 +446,8 @@ func (d *Decimal) UnmarshalJSON(data []byte) error {
 		if err := dec.Decode(&num); err != nil {
 			return fmt.Errorf("%w: %v", ErrUnexpectedAmount, err)
 		}
-		if dec.More() {
+		var trailing any
+		if err := dec.Decode(&trailing); err != io.EOF {
 			return fmt.Errorf("%w: trailing JSON data", ErrUnexpectedAmount)
 		}
 		s = num.String()

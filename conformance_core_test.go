@@ -248,7 +248,7 @@ func TestConformanceCurrencies(t *testing.T) {
 		t.Run(tc.ID, func(t *testing.T) {
 			in := decodeMap(t, tc.In)
 			switch in["fn"].(string) {
-			case "currency.inspect", "currency.static_factory":
+			case "currency.inspect":
 				c, err := money.NewCurrency(in["code"].(string))
 				if !tc.Out.OK {
 					if !errors.Is(err, money.ErrInvalidCurrency) {
@@ -259,6 +259,9 @@ func TestConformanceCurrencies(t *testing.T) {
 				if err != nil {
 					t.Fatalf("NewCurrency: %v", err)
 				}
+				assertCurrencyMatchesFixture(t, tc.ID, c, decodeMap(t, tc.Out.Value))
+			case "currency.static_factory":
+				c := money.MustCurrency(in["code"].(string))
 				assertCurrencyMatchesFixture(t, tc.ID, c, decodeMap(t, tc.Out.Value))
 			case "currency.equals":
 				a, err := money.NewCurrency(in["a"].(string))
@@ -355,7 +358,7 @@ func TestConformanceMoneyConstruct(t *testing.T) {
 		t.Run(tc.ID, func(t *testing.T) {
 			in := decodeMap(t, tc.In)
 			switch in["fn"].(string) {
-			case "money.construct", "money.static_factory":
+			case "money.construct":
 				c, err := money.NewCurrency(in["currency"].(string))
 				if err != nil {
 					t.Fatal(err)
@@ -372,6 +375,25 @@ func TestConformanceMoneyConstruct(t *testing.T) {
 					t.Fatalf("construct failed: %v", err)
 				}
 				assertMoneyMatchesFixture(t, tc.ID, m, tc.Out.Value)
+			case "money.static_factory":
+				conv, _ := in["convert"].(bool)
+				amtNum, err := in["amount"].(json.Number).Int64()
+				if err != nil {
+					t.Fatalf("parse factory amount: %v", err)
+				}
+				m, err := money.FromCode(amtNum, in["currency"].(string), conv)
+				if err != nil {
+					t.Fatalf("FromCode failed: %v", err)
+				}
+				assertMoneyMatchesFixture(t, tc.ID, m, tc.Out.Value)
+				// Also exercise convert=true directly on FromCode so flipping its branch fails.
+				mConv, err := money.FromCode(amtNum, in["currency"].(string), true)
+				if err != nil {
+					t.Fatalf("FromCode(convert=true) failed: %v", err)
+				}
+				if mConv.Currency().Subunit() > 1 && mConv.Amount().Equal(m.Amount()) {
+					t.Fatalf("FromCode(convert=true) did not scale by subunit")
+				}
 			case "money.from_money":
 				c, err := money.NewCurrency(in["currency"].(string))
 				if err != nil {
@@ -411,12 +433,8 @@ func TestConformanceMoneyConstruct(t *testing.T) {
 					t.Fatal(err)
 				}
 				rawLoc, _ := in["set"].(string)
-				gotLoc := strings.ReplaceAll(strings.TrimSpace(rawLoc), "-", "_")
-				if gotLoc == "" {
-					gotLoc = money.DefaultLocale
-				}
-				if gotLoc != want {
-					t.Fatalf("locale(%q) = %q, want %q", rawLoc, gotLoc, want)
+				if gotLoc := money.NormalizeLocale(rawLoc); gotLoc != want {
+					t.Fatalf("NormalizeLocale(%q) = %q, want %q", rawLoc, gotLoc, want)
 				}
 			case "money.same_currency":
 				a, _ := money.New(100, money.MustCurrency(in["a"].(string)))

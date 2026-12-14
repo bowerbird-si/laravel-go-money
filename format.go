@@ -15,6 +15,29 @@ import (
 // FormatForHumans when no locale is provided (PHP: Money::getLocale() -> "en_GB").
 const DefaultLocale = "en_GB"
 
+// NormalizeLocale normalizes a locale tag matching PHP Money::setLocale /
+// Money::getLocale: trims whitespace, replaces hyphens with underscores, and
+// falls back to DefaultLocale ("en_GB") when empty.
+func NormalizeLocale(raw string) string {
+	tag := strings.TrimSpace(raw)
+	if tag == "" {
+		return DefaultLocale
+	}
+	return strings.ReplaceAll(tag, "-", "_")
+}
+
+// ValidateLocale verifies that raw resolves to a supported ICU locale in
+// laravel-go-format/number within safety bounds. Passing no icu argument
+// checks against the default ICU76 snapshot.
+func ValidateLocale(raw string, icu ...number.ICUData) error {
+	snapshot := number.ICU76
+	if len(icu) > 0 {
+		snapshot = icu[0]
+	}
+	_, err := resolveLocale(raw, snapshot)
+	return err
+}
+
 // FormatOption configures locale-aware formatting in FormatLocale and
 // FormatForHumans (type-safe Go equivalent of PHP's NumberFormatter callback).
 type FormatOption func(*formatOptions)
@@ -146,19 +169,31 @@ func (m Money) FormatLocale(locale string, opts ...FormatOption) (string, error)
 
 	decSep := pat.defaultDecSep
 	if o.decimalSeparator != nil {
+		if len(*o.decimalSeparator) > maxSeparatorBytes {
+			return "", fmt.Errorf("%w: decimal separator exceeds %d bytes", ErrLimitExceeded, maxSeparatorBytes)
+		}
 		decSep = *o.decimalSeparator
 	}
 	groupSep := pat.defaultGroupSep
 	if o.groupingSeparator != nil {
+		if len(*o.groupingSeparator) > maxSeparatorBytes {
+			return "", fmt.Errorf("%w: grouping separator exceeds %d bytes", ErrLimitExceeded, maxSeparatorBytes)
+		}
 		groupSep = *o.groupingSeparator
 	}
 	maxFrac := m.currency.precision
 	if o.maxFractionDigits != nil {
-		maxFrac = max(0, *o.maxFractionDigits)
+		if *o.maxFractionDigits < 0 || *o.maxFractionDigits > maxRoundingPlaces {
+			return "", fmt.Errorf("%w: max fraction digits %d out of range [0, %d]", ErrLimitExceeded, *o.maxFractionDigits, maxRoundingPlaces)
+		}
+		maxFrac = *o.maxFractionDigits
 	}
 	minFrac := min(pat.defaultMinFrac, maxFrac)
 	if o.minFractionDigits != nil {
-		minFrac = max(0, *o.minFractionDigits)
+		if *o.minFractionDigits < 0 || *o.minFractionDigits > maxRoundingPlaces {
+			return "", fmt.Errorf("%w: min fraction digits %d out of range [0, %d]", ErrLimitExceeded, *o.minFractionDigits, maxRoundingPlaces)
+		}
+		minFrac = *o.minFractionDigits
 		if minFrac > maxFrac {
 			maxFrac = minFrac
 		}
@@ -171,19 +206,28 @@ func (m Money) FormatLocale(locale string, opts ...FormatOption) (string, error)
 		mode = *o.roundingMode
 	}
 
+	// Preserve sign of the formattable major value before maxFrac truncation,
+	// matching ICU NumberFormatter::CURRENCY (e.g. -0.01 with maxFrac=0 -> "-$0",
+	// whereas tiny -0.4 minor rounds Value() to 0 -> "$0.00").
+	neg := val.IsNegative()
 	rounded, err := val.Round(maxFrac, mode)
 	if err != nil {
 		return "", err
 	}
-	neg := rounded.IsNegative()
 	absVal := rounded.Abs()
 
 	whole, frac := decimalDigitParts(absVal, minFrac, maxFrac)
-	grouped := formatLocalizedDigits(whole, frac, pat.zero, pat.primary, pat.secondary, decSep, groupSep)
+	grouped, err := formatLocalizedDigits(whole, frac, pat.zero, pat.primary, pat.secondary, decSep, groupSep)
+	if err != nil {
+		return "", err
+	}
 
 	prefix, suffix := pat.posPrefix, pat.posSuffix
 	if neg {
 		prefix, suffix = pat.negPrefix, pat.negSuffix
+	}
+	if len(prefix)+len(grouped)+len(suffix) > maxFormattedBytes {
+		return "", fmt.Errorf("%w: formatted output exceeds %d bytes", ErrLimitExceeded, maxFormattedBytes)
 	}
 	return prefix + grouped + suffix, nil
 }
@@ -191,6 +235,10 @@ func (m Money) FormatLocale(locale string, opts ...FormatOption) (string, error)
 // FormatForHumans renders m in compact human-readable notation (such as "$1.55K"
 // or "€1,55K") backed by github.com/bowerbird-si/laravel-go-format/number
 // (PHP equivalent: Money::formatForHumans).
+//
+// Uses powers-of-1000 K/M/B/T/Q abbreviations from laravel-go-format rather
+// than ICU compact-short decimal tables (which group by 10,000 in East Asian
+// myriad locales such as zh_CN and ja_JP).
 func (m Money) FormatForHumans(locale string, opts ...FormatOption) (string, error) {
 	if err := m.assertValid(); err != nil {
 		return "", err
@@ -207,19 +255,31 @@ func (m Money) FormatForHumans(locale string, opts ...FormatOption) (string, err
 
 	decSep := m.currency.decimalMark
 	if o.decimalSeparator != nil {
+		if len(*o.decimalSeparator) > maxSeparatorBytes {
+			return "", fmt.Errorf("%w: decimal separator exceeds %d bytes", ErrLimitExceeded, maxSeparatorBytes)
+		}
 		decSep = *o.decimalSeparator
 	}
 	groupSep := m.currency.thousandsSeparator
 	if o.groupingSeparator != nil {
+		if len(*o.groupingSeparator) > maxSeparatorBytes {
+			return "", fmt.Errorf("%w: grouping separator exceeds %d bytes", ErrLimitExceeded, maxSeparatorBytes)
+		}
 		groupSep = *o.groupingSeparator
 	}
 	maxFrac := m.currency.precision
 	if o.maxFractionDigits != nil {
-		maxFrac = max(0, *o.maxFractionDigits)
+		if *o.maxFractionDigits < 0 || *o.maxFractionDigits > maxRoundingPlaces {
+			return "", fmt.Errorf("%w: max fraction digits %d out of range [0, %d]", ErrLimitExceeded, *o.maxFractionDigits, maxRoundingPlaces)
+		}
+		maxFrac = *o.maxFractionDigits
 	}
 	minFrac := 0
 	if o.minFractionDigits != nil {
-		minFrac = max(0, *o.minFractionDigits)
+		if *o.minFractionDigits < 0 || *o.minFractionDigits > maxRoundingPlaces {
+			return "", fmt.Errorf("%w: min fraction digits %d out of range [0, %d]", ErrLimitExceeded, *o.minFractionDigits, maxRoundingPlaces)
+		}
+		minFrac = *o.minFractionDigits
 		if minFrac > maxFrac {
 			maxFrac = minFrac
 		}
@@ -248,7 +308,10 @@ func (m Money) FormatForHumans(locale string, opts ...FormatOption) (string, err
 	}
 
 	whole, frac := decimalDigitParts(scaled, minFrac, maxFrac)
-	body := formatLocalizedDigits(whole, frac, decPat.zero, decPat.primary, decPat.secondary, decSep, groupSep)
+	body, err := formatLocalizedDigits(whole, frac, decPat.zero, decPat.primary, decPat.secondary, decSep, groupSep)
+	if err != nil {
+		return "", err
+	}
 
 	unitSuffix := ""
 	if tier > 0 {
@@ -259,7 +322,12 @@ func (m Money) FormatForHumans(locale string, opts ...FormatOption) (string, err
 	if neg {
 		sign = "-"
 	}
-	return sign + m.currency.Prefix() + body + unitSuffix + m.currency.Suffix(), nil
+	prefix := m.currency.Prefix()
+	suffix := m.currency.Suffix()
+	if len(sign)+len(prefix)+len(body)+len(unitSuffix)+len(suffix) > maxFormattedBytes {
+		return "", fmt.Errorf("%w: formatted output exceeds %d bytes", ErrLimitExceeded, maxFormattedBytes)
+	}
+	return sign + prefix + body + unitSuffix + suffix, nil
 }
 
 func collectFormatOptions(opts []FormatOption) formatOptions {
@@ -273,13 +341,15 @@ func collectFormatOptions(opts []FormatOption) formatOptions {
 }
 
 // resolveLocale normalizes PHP-style locale tags ("en-US" -> "en_US") and
-// resolves them in laravel-go-format/number with language subtag fallback.
+// resolves them in laravel-go-format/number with bounded language subtag fallback.
 func resolveLocale(raw string, icu number.ICUData) (number.Locale, error) {
-	tag := strings.TrimSpace(raw)
-	if tag == "" {
-		tag = DefaultLocale
+	if len(raw) > maxLocaleBytes {
+		return number.Locale{}, fmt.Errorf("%w: locale tag exceeds %d bytes", ErrLimitExceeded, maxLocaleBytes)
 	}
-	tag = strings.ReplaceAll(tag, "-", "_")
+	tag := NormalizeLocale(raw)
+	if strings.Count(tag, "_")+1 > maxLocaleSubtags {
+		return number.Locale{}, fmt.Errorf("%w: locale tag has too many subtags", ErrInvalidLocale)
+	}
 
 	if loc, err := number.NewLocale(tag, icu); err == nil {
 		return loc, nil
@@ -296,7 +366,7 @@ func resolveLocale(raw string, icu number.ICUData) (number.Locale, error) {
 			return loc, nil
 		}
 	}
-	return number.Locale{}, fmt.Errorf("%w: %q", ErrInvalidLocale, raw)
+	return number.Locale{}, fmt.Errorf("%w: %q", ErrInvalidLocale, truncateDiag(raw))
 }
 
 // formatNumberParts formats whole and frac digit strings using laravel-go-format/php
@@ -314,6 +384,11 @@ func groupWholeDigits(whole, thousandsSep string) string {
 	if thousandsSep == "" || len(whole) <= 3 {
 		return whole
 	}
+	groups := (len(whole) - 1) / 3
+	if len(thousandsSep) > maxSeparatorBytes || len(whole)+groups*len(thousandsSep) > maxFormattedBytes {
+		// Refuse to allocate unbounded output if a caller constructed a huge amount.
+		return whole
+	}
 	// Delegate standard int64 magnitudes to laravel-go-format/php.NumberFormatWith.
 	if len(whole) <= 18 {
 		if n, ok := new(big.Int).SetString(whole, 10); ok && n.IsInt64() {
@@ -322,7 +397,6 @@ func groupWholeDigits(whole, thousandsSep string) string {
 			}
 		}
 	}
-	groups := (len(whole) - 1) / 3
 	var b strings.Builder
 	b.Grow(len(whole) + groups*len(thousandsSep))
 	lead := len(whole) - groups*3
@@ -558,9 +632,24 @@ func decimalDigitParts(absVal Decimal, minFrac, maxFrac int) (whole, frac string
 	return whole, frac
 }
 
-func formatLocalizedDigits(whole, frac string, zero rune, primary, secondary int, decSep, groupSep string) string {
+func formatLocalizedDigits(whole, frac string, zero rune, primary, secondary int, decSep, groupSep string) (string, error) {
+	digitWidth := utf8.RuneLen(zero)
+	if digitWidth < 1 {
+		digitWidth = 1
+	}
+	sepCount := 0
+	if primary > 0 && secondary > 0 && groupSep != "" && len(whole) > primary {
+		sepCount = 1 + (len(whole)-primary-1)/secondary
+	}
+	projected := (len(whole)+len(frac))*digitWidth + sepCount*len(groupSep)
+	if frac != "" {
+		projected += len(decSep)
+	}
+	if projected > maxFormattedBytes {
+		return "", fmt.Errorf("%w: formatted number exceeds %d bytes", ErrLimitExceeded, maxFormattedBytes)
+	}
 	var b strings.Builder
-	b.Grow(len(whole) + len(frac) + 8)
+	b.Grow(projected)
 	for i := 0; i < len(whole); i++ {
 		remaining := len(whole) - i
 		if i != 0 && primary > 0 && groupSep != "" && remaining >= primary && (remaining-primary)%secondary == 0 {
@@ -574,12 +663,15 @@ func formatLocalizedDigits(whole, frac string, zero rune, primary, secondary int
 			b.WriteRune(zero + rune(frac[i]-'0'))
 		}
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 // compactScale scales absVal into powers of 10^(3*k) for k in 0..5 (K, M, B, T, Q)
 // using exact Decimal arithmetic and rounds to maxFrac digits using mode.
 func compactScale(absVal Decimal, maxFrac int, mode RoundingMode) (int, Decimal, error) {
+	if maxFrac < 0 || maxFrac > maxRoundingPlaces {
+		return 0, Decimal{}, fmt.Errorf("%w: compact precision %d out of range [0, %d]", ErrLimitExceeded, maxFrac, maxRoundingPlaces)
+	}
 	if absVal.IsZero() {
 		return 0, Decimal{}, nil
 	}
