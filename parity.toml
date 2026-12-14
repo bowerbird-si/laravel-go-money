@@ -5,37 +5,598 @@ schema = 1
 [upstream]
 package = "akaunting/laravel-money"
 version = "6.1.0"
-commit = "2e8a0c025efb1fad3507a606bfee8856a79181c3"     # the full commit SHA of that release
+commit = "2e8a0c025efb1fad3507a606bfee8856a79181c3"
 license = "MIT"
 url = "https://github.com/akaunting/laravel-money"
 
-[environment]
-# The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
-image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65fbb475cc0d2f75240e49a20584712bbe155b033814"
-php = "8.4"
-
-[environment.packages]
-"akaunting/laravel-money" = "6.1.0"
-
-[regenerate]
-setup = "install-php-extensions @composer >/dev/null"
-command = "conformance/generate.sh"
-outputs = ["conformance/fixtures"]
-
 [fixtures]
-count = 0
-source = "self"
+# The fixtures come from their owner, the Rust port of akaunting/laravel-money.
+# `scripts/kit parity sync` copies them into `path`; ability ids are shared.
+count = 174
+source = "github.com/bowerbird-si/laravel-rust-money@6379b79dd4f5fe269da9d6d0c302b14c16f50e6d:conformance/fixtures"
+path = "testdata/conformance"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-14
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ---------------------------------------------------------------------------
+# Configuration defaults (config/money.php)
+# ---------------------------------------------------------------------------
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of akaunting/laravel-money"
-status = "planned"
+id = "config.defaults.currency"
+upstream = "config('money.defaults.currency') / MONEY_DEFAULTS_CURRENCY (default 'USD')"
+status = "covered"
 core = true
+tests = [
+  "conformance_core_test.go::TestConformanceConfigDefaults",
+  "laravelmoney/conformance_test.go::TestConformanceLaravelConfigHelpersAndRules",
+  "laravelmoney/laravelmoney_test.go::TestPackageDefaultsHelpersAndEnv",
+  "testdata/conformance/config-defaults.json#config-default-currency",
+]
+
+[[ability]]
+id = "config.defaults.convert"
+upstream = "config('money.defaults.convert') / MONEY_DEFAULTS_CONVERT (default false)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceConfigDefaults",
+  "laravelmoney/conformance_test.go::TestConformanceLaravelConfigHelpersAndRules",
+  "laravelmoney/laravelmoney_test.go::TestPackageDefaultsHelpersAndEnv",
+  "testdata/conformance/config-defaults.json#config-default-convert",
+]
+
+[[ability]]
+id = "config.currencies"
+upstream = "config('money.currencies') built-in 171 ISO 4217 currency definitions"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceConfigDefaults",
+  "laravelmoney/conformance_test.go::TestConformanceLaravelConfigHelpersAndRules",
+  "testdata/conformance/config-defaults.json#config-currencies-count",
+  "testdata/conformance/config-defaults.json#config-currency-usd",
+  "testdata/conformance/config-defaults.json#config-currency-jod",
+  "testdata/conformance/config-defaults.json#config-currency-mga",
+]
+
+# ---------------------------------------------------------------------------
+# Currency (src/Currency.php)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "currency.construct"
+upstream = "new Currency(string $currency) with case-insensitive trimmed lookup and OutOfBoundsException on unknown code"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCurrencies",
+  "money_test.go::TestCurrencyLookupAndMetadata",
+  "testdata/conformance/currency.json#currency-construct-usd",
+  "testdata/conformance/currency.json#currency-construct-lowercase-trimmed",
+  "testdata/conformance/currency.json#currency-construct-unknown",
+]
+
+[[ability]]
+id = "currency.static_factories"
+upstream = "Currency::USD(), Currency::EUR(), Currency::TRY(), etc. static factory constructors"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCurrencies",
+  "testdata/conformance/currency.json#currency-static-factory-usd",
+  "testdata/conformance/currency.json#currency-static-factory-try",
+]
+
+[[ability]]
+id = "currency.registry"
+upstream = "Currency::getCurrencies() and Currency::setCurrencies(array) custom currency registry"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCurrencies",
+  "money_test.go::TestCurrencyLookupAndMetadata",
+  "testdata/conformance/currency.json#currency-custom-registry",
+]
+
+[[ability]]
+id = "currency.accessors"
+upstream = "Currency getters: getCurrency, getName, getCode, getRate, getPrecision, getSubunit, getSymbol, isSymbolFirst, getDecimalMark, getThousandsSeparator, getPrefix, getSuffix"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCurrencies",
+  "money_test.go::TestCurrencyLookupAndMetadata",
+  "testdata/conformance/currency.json#currency-construct-usd",
+  "testdata/conformance/currency.json#currency-construct-cdf-suffix",
+  "testdata/conformance/currency.json#currency-construct-jpy-zero-precision",
+  "testdata/conformance/currency.json#currency-construct-jod-subunit-100",
+  "testdata/conformance/currency.json#currency-construct-mga-subunit-5",
+]
+
+[[ability]]
+id = "currency.equals"
+upstream = "Currency::equals(Currency $other)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCurrencies",
+  "testdata/conformance/currency.json#currency-equals-same",
+  "testdata/conformance/currency.json#currency-equals-different",
+]
+
+[[ability]]
+id = "currency.render"
+upstream = "Currency::render() and __toString() ('CODE (Name)')"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCurrencies",
+  "testdata/conformance/currency.json#currency-render-usd",
+  "testdata/conformance/currency.json#currency-render-try",
+]
+
+[[ability]]
+id = "currency.serialization"
+upstream = "Currency::toArray(), toJson(), and jsonSerialize()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCurrencies",
+  "testdata/conformance/currency.json#currency-to-array-usd",
+  "testdata/conformance/currency.json#currency-to-array-cdf",
+  "testdata/conformance/currency.json#currency-to-json-usd",
+]
+
+[[ability]]
+id = "currency.macroable"
+upstream = "Currency::macro() dynamic static macros (Illuminate Macroable)"
+status = "diverged"
+core = false
+reason = "Go uses static functions and wrapper types instead of runtime static method registration."
+
+# ---------------------------------------------------------------------------
+# Money construction and metadata (src/Money.php)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "money.construct_numeric"
+upstream = "new Money(int|float|Money $amount, Currency $currency, bool $convert = false)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyConstruct",
+  "money_test.go::TestMoneyConstructionParsingAndArithmetic",
+  "testdata/conformance/money-construct.json#money-construct-int-minor",
+  "testdata/conformance/money-construct.json#money-construct-int-convert",
+  "testdata/conformance/money-construct.json#money-construct-float-rounded",
+  "testdata/conformance/money-construct.json#money-construct-big-convert",
+  "testdata/conformance/money-construct.json#money-construct-from-money",
+]
+
+[[ability]]
+id = "money.construct_string"
+upstream = "new Money(string $amount, Currency $currency, bool $convert = false) parsing formatted strings and rejecting invalid text"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyConstruct",
+  "money_test.go::TestMoneyConstructionParsingAndArithmetic",
+  "fuzz_test.go::FuzzParseMoney",
+  "testdata/conformance/money-construct.json#money-construct-string-int",
+  "testdata/conformance/money-construct.json#money-construct-string-decimal",
+  "testdata/conformance/money-construct.json#money-construct-string-usd-formatted",
+  "testdata/conformance/money-construct.json#money-construct-string-eur-formatted",
+  "testdata/conformance/money-construct.json#money-construct-string-invalid",
+  "testdata/conformance/money-construct.json#money-construct-string-callable-rejected",
+]
+
+[[ability]]
+id = "money.construct_closure"
+upstream = "new Money(Closure $amount, Currency $currency, bool $convert = false) invoking closures only"
+status = "covered"
+core = false
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyConstruct",
+  "money_test.go::TestMoneyConstructionParsingAndArithmetic",
+  "testdata/conformance/money-construct.json#money-construct-from-closure",
+]
+
+[[ability]]
+id = "money.static_factories"
+upstream = "Money::USD($amount, $convert = false), Money::EUR(...), etc. static constructors"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyConstruct",
+  "testdata/conformance/money-construct.json#money-static-factory-usd",
+  "testdata/conformance/money-construct.json#money-static-factory-missing-amount",
+]
+
+[[ability]]
+id = "money.locale"
+upstream = "Money::getLocale() (default 'en_GB') and Money::setLocale(?string) hyphen-to-underscore normalization"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyConstruct",
+  "laravelmoney/laravelmoney_test.go::TestPackageDefaultsHelpersAndEnv",
+  "testdata/conformance/money-construct.json#money-locale-default",
+  "testdata/conformance/money-construct.json#money-locale-hyphen-normalized",
+  "testdata/conformance/money-construct.json#money-locale-empty-fallback",
+]
+
+[[ability]]
+id = "money.getters"
+upstream = "Money::getAmount(), getRoundedAmount(), getValue(), getCurrency(), and isSameCurrency()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyConstruct",
+  "money_test.go::TestMoneyConstructionParsingAndArithmetic",
+  "testdata/conformance/money-construct.json#money-construct-int-minor",
+  "testdata/conformance/money-construct.json#money-same-currency-true",
+  "testdata/conformance/money-construct.json#money-same-currency-false",
+]
+
+[[ability]]
+id = "money.predicates"
+upstream = "Money::isZero(), isPositive(), and isNegative()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "testdata/conformance/money-arithmetic.json#predicates-zero",
+  "testdata/conformance/money-arithmetic.json#predicates-positive",
+  "testdata/conformance/money-arithmetic.json#predicates-negative",
+]
+
+[[ability]]
+id = "money.compare"
+upstream = "Money::compare(), equals(), greaterThan(), greaterThanOrEqual(), lessThan(), lessThanOrEqual()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "testdata/conformance/money-arithmetic.json#cmp-less",
+  "testdata/conformance/money-arithmetic.json#cmp-equal",
+  "testdata/conformance/money-arithmetic.json#cmp-greater",
+  "testdata/conformance/money-arithmetic.json#cmp-currency-mismatch",
+]
+
+[[ability]]
+id = "money.mutability"
+upstream = "Money::mutable(), immutable(), isMutable(), and isImmutable() runtime mutability toggle"
+status = "covered"
+core = false
+tests = [
+  "money_test.go::TestMoneyConstructionParsingAndArithmetic",
+]
+
+[[ability]]
+id = "money.macroable"
+upstream = "Money::macro() dynamic static macros (Illuminate Macroable)"
+status = "diverged"
+core = false
+reason = "Go uses static functions and wrapper types instead of runtime static method registration."
+
+# ---------------------------------------------------------------------------
+# Money arithmetic, rounding, conversion, allocation (src/Money.php)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "money.add"
+upstream = "Money::add(int|float|Money $addend, int $roundingMode = ROUND_HALF_UP)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "testdata/conformance/money-arithmetic.json#add-money-int",
+  "testdata/conformance/money-arithmetic.json#add-money-decimal",
+  "testdata/conformance/money-arithmetic.json#add-scalar",
+  "testdata/conformance/money-arithmetic.json#add-currency-mismatch",
+]
+
+[[ability]]
+id = "money.subtract"
+upstream = "Money::subtract(int|float|Money $subtrahend, int $roundingMode = ROUND_HALF_UP)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "testdata/conformance/money-arithmetic.json#sub-money-decimal",
+  "testdata/conformance/money-arithmetic.json#sub-scalar-negative",
+  "testdata/conformance/money-arithmetic.json#sub-currency-mismatch",
+]
+
+[[ability]]
+id = "money.multiply"
+upstream = "Money::multiply(int|float $multiplier, int $roundingMode = ROUND_HALF_UP)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "testdata/conformance/money-arithmetic.json#mul-int",
+  "testdata/conformance/money-arithmetic.json#mul-half-up-pos",
+  "testdata/conformance/money-arithmetic.json#mul-half-down-pos",
+  "testdata/conformance/money-arithmetic.json#mul-half-even-pos",
+  "testdata/conformance/money-arithmetic.json#mul-half-odd-pos",
+  "testdata/conformance/money-arithmetic.json#mul-half-up-neg",
+]
+
+[[ability]]
+id = "money.divide"
+upstream = "Money::divide(int|float $divisor, int $roundingMode = ROUND_HALF_UP)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "testdata/conformance/money-arithmetic.json#div-exact",
+  "testdata/conformance/money-arithmetic.json#div-half-up",
+  "testdata/conformance/money-arithmetic.json#div-half-down",
+  "testdata/conformance/money-arithmetic.json#div-half-even",
+  "testdata/conformance/money-arithmetic.json#div-half-odd",
+  "testdata/conformance/money-arithmetic.json#div-by-zero",
+]
+
+[[ability]]
+id = "money.convert"
+upstream = "Money::convert(Currency $currency, int|float $ratio, int $roundingMode = ROUND_HALF_UP)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "testdata/conformance/money-arithmetic.json#convert-usd-to-try",
+  "testdata/conformance/money-arithmetic.json#convert-usd-to-jpy-target-precision",
+  "testdata/conformance/money-arithmetic.json#convert-invalid-mode",
+]
+
+[[ability]]
+id = "money.round"
+upstream = "Money::round(int|float $amount, int $mode = ROUND_HALF_UP) supporting ROUND_HALF_UP, DOWN, EVEN, ODD"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "money_test.go::TestDecimalExactArithmeticAndRoundingModes",
+  "testdata/conformance/money-arithmetic.json#round-half-up-usd",
+  "testdata/conformance/money-arithmetic.json#round-half-down-usd",
+  "testdata/conformance/money-arithmetic.json#round-half-even-usd",
+  "testdata/conformance/money-arithmetic.json#round-half-odd-usd",
+  "testdata/conformance/money-arithmetic.json#round-invalid-mode",
+]
+
+[[ability]]
+id = "money.allocate"
+upstream = "Money::allocate(array $ratios) exact cent-preserving allocation"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyArithmetic",
+  "money_test.go::TestAllocationNeverLosesACent",
+  "testdata/conformance/money-arithmetic.json#allocate-100-equal-3",
+  "testdata/conformance/money-arithmetic.json#allocate-101-equal-3",
+  "testdata/conformance/money-arithmetic.json#allocate-5-3-7",
+  "testdata/conformance/money-arithmetic.json#allocate-negative-100",
+  "testdata/conformance/money-arithmetic.json#allocate-fractional-100-5",
+  "testdata/conformance/money-arithmetic.json#allocate-empty-ratios",
+  "testdata/conformance/money-arithmetic.json#allocate-zero-sum-ratios",
+  "testdata/conformance/money-arithmetic.json#allocate-canceling-ratios",
+]
+
+# ---------------------------------------------------------------------------
+# Formatting and serialization (src/Money.php)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "money.format"
+upstream = "Money::format() formatted currency string with prefix, suffix, and negative-zero normalization"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyFormat",
+  "testdata/conformance/money-format.json#format-usd-decimal-minor",
+  "testdata/conformance/money-format.json#format-try-decimal-minor",
+  "testdata/conformance/money-format.json#format-tiny-negative-zero",
+  "testdata/conformance/money-format.json#format-negative-one-cent",
+  "testdata/conformance/money-format.json#format-cdf-suffix-pos",
+  "testdata/conformance/money-format.json#format-mga-subunit-5",
+  "testdata/conformance/money-format.json#format-jod-subunit-100-prec-3",
+]
+
+[[ability]]
+id = "money.format_simple"
+upstream = "Money::formatSimple() formatted number without currency symbol"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyFormat",
+  "testdata/conformance/money-format.json#format-simple-1",
+  "testdata/conformance/money-format.json#format-simple-100000",
+  "testdata/conformance/money-format.json#format-simple-negative",
+  "testdata/conformance/money-format.json#format-simple-tiny-negative",
+]
+
+[[ability]]
+id = "money.format_without_zeroes"
+upstream = "Money::formatWithoutZeroes() omitting fractional zeroes for whole amounts"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyFormat",
+  "testdata/conformance/money-format.json#format-without-zeroes-whole",
+  "testdata/conformance/money-format.json#format-without-zeroes-fraction",
+  "testdata/conformance/money-format.json#format-without-zeroes-tiny-negative",
+  "testdata/conformance/money-format.json#format-without-zeroes-suffix",
+]
+
+[[ability]]
+id = "money.format_for_humans"
+upstream = "Money::formatForHumans(?string $locale = null, ?Closure $callback = null)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyFormat",
+  "testdata/conformance/money-format.json#format-humans-usd-en-us",
+  "testdata/conformance/money-format.json#format-humans-eur-nl-nl",
+  "testdata/conformance/money-format.json#format-humans-tiny-negative",
+  "testdata/conformance/money-format.json#format-humans-millions-en-us",
+  "testdata/conformance/money-format.json#format-humans-billions-en-us",
+]
+
+[[ability]]
+id = "money.format_locale"
+upstream = "Money::formatLocale(?string $locale = null, ?Closure $callback = null)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyFormat",
+  "testdata/conformance/money-format.json#format-locale-try-tr-tr",
+  "testdata/conformance/money-format.json#format-locale-usd-en-us",
+  "testdata/conformance/money-format.json#format-locale-usd-en-gb",
+  "testdata/conformance/money-format.json#format-locale-eur-de-de",
+  "testdata/conformance/money-format.json#format-locale-eur-fr-fr",
+  "testdata/conformance/money-format.json#format-locale-jpy-ja-jp",
+  "testdata/conformance/money-format.json#format-locale-callback-zero-digits",
+]
+
+[[ability]]
+id = "money.serialization"
+upstream = "Money::toArray(), toJson(), jsonSerialize(), render(), and __toString()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceMoneyConstruct",
+  "testdata/conformance/money-construct.json#money-to-array-usd",
+  "testdata/conformance/money-construct.json#money-to-json-usd",
+]
+
+# ---------------------------------------------------------------------------
+# Casts, validation, helpers, provider, and Blade (Laravel + Goblade adapters)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "cast.money"
+upstream = "Akaunting\\Money\\Casts\\MoneyCast and Money::castUsing()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCasts",
+  "money_test.go::TestMoneyAndCurrencyCasts",
+  "fuzz_test.go::FuzzMoneyCastUnmarshal",
+  "testdata/conformance/laravel-integration.json#cast-money-get-valid",
+  "testdata/conformance/laravel-integration.json#cast-money-get-non-json",
+  "testdata/conformance/laravel-integration.json#cast-money-set-valid",
+]
+
+[[ability]]
+id = "cast.currency"
+upstream = "Akaunting\\Money\\Casts\\CurrencyCast and Currency::castUsing()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestConformanceCasts",
+  "money_test.go::TestMoneyAndCurrencyCasts",
+  "testdata/conformance/laravel-integration.json#cast-currency-get-valid",
+  "testdata/conformance/laravel-integration.json#cast-currency-get-lowercase",
+  "testdata/conformance/laravel-integration.json#cast-currency-set-valid",
+]
+
+[[ability]]
+id = "validation.currency_rule"
+upstream = "Akaunting\\Money\\Rules\\CurrencyRule case-insensitive currency validation"
+status = "covered"
+core = true
+tests = [
+  "laravelmoney/conformance_test.go::TestConformanceLaravelConfigHelpersAndRules",
+  "laravelmoney/laravelmoney_test.go::TestValidationRulesCaseSensitivityAndCustomCurrencies",
+  "testdata/conformance/laravel-integration.json#rule-currency-valid-upper",
+  "testdata/conformance/laravel-integration.json#rule-currency-valid-lower",
+  "testdata/conformance/laravel-integration.json#rule-currency-invalid",
+  "testdata/conformance/laravel-integration.json#rule-currency-non-string",
+]
+
+[[ability]]
+id = "validation.currency_code_rule"
+upstream = "Validator::extend('currency_code', ...) case-sensitive currency validation"
+status = "covered"
+core = true
+tests = [
+  "laravelmoney/conformance_test.go::TestConformanceLaravelConfigHelpersAndRules",
+  "laravelmoney/laravelmoney_test.go::TestValidationRulesCaseSensitivityAndCustomCurrencies",
+  "testdata/conformance/laravel-integration.json#rule-currency-code-valid-upper",
+  "testdata/conformance/laravel-integration.json#rule-currency-code-lower-fails",
+  "testdata/conformance/laravel-integration.json#rule-currency-code-unknown-fails",
+  "testdata/conformance/laravel-integration.json#rule-currency-code-int-fails",
+]
+
+[[ability]]
+id = "helpers.money"
+upstream = "money($amount, ?$currency = null, ?$convert = null) global helper"
+status = "covered"
+core = true
+tests = [
+  "laravelmoney/conformance_test.go::TestConformanceLaravelConfigHelpersAndRules",
+  "laravelmoney/laravelmoney_test.go::TestPackageDefaultsHelpersAndEnv",
+  "testdata/conformance/laravel-integration.json#helper-money-default",
+  "testdata/conformance/laravel-integration.json#helper-money-explicit",
+  "testdata/conformance/laravel-integration.json#helper-money-convert",
+]
+
+[[ability]]
+id = "helpers.currency"
+upstream = "currency(?$currency = null) global helper"
+status = "covered"
+core = true
+tests = [
+  "laravelmoney/conformance_test.go::TestConformanceLaravelConfigHelpersAndRules",
+  "laravelmoney/laravelmoney_test.go::TestPackageDefaultsHelpersAndEnv",
+  "testdata/conformance/laravel-integration.json#helper-currency-default",
+  "testdata/conformance/laravel-integration.json#helper-currency-explicit",
+]
+
+[[ability]]
+id = "provider.register_and_boot"
+upstream = "Akaunting\\Money\\Provider config merge, default locale, currencies, rules, and Blade registration"
+status = "covered"
+core = true
+tests = [
+  "laravelmoney/laravelmoney_test.go::TestPackageDefaultsHelpersAndEnv",
+  "laravelmoney/laravelmoney_test.go::TestInvalidDefaultCurrencyFailsStartup",
+  "blademoney/blademoney_test.go::TestLaravelBladeIntegrationUsesAppConfig",
+]
+
+[[ability]]
+id = "provider.publish_config"
+upstream = "Akaunting\\Money\\Provider publishes config/money.php via vendor:publish --tag money"
+status = "diverged"
+core = false
+reason = "Laravel for Go reads typed laravelmoney.Config from MONEY_DEFAULTS_* environment variables and Go options instead of publishing a PHP config file."
+
+[[ability]]
+id = "blade.directives"
+upstream = "@money(...) and @currency(...) Blade directives"
+status = "covered"
+core = true
+tests = [
+  "blademoney/conformance_test.go::TestConformanceBladeDirectivesAndComponents",
+  "blademoney/blademoney_test.go::TestStandaloneDirectivesComponentsAndHelpers",
+  "blademoney/blademoney_test.go::TestBladeEscapesUntrustedCurrencyMetadata",
+  "testdata/conformance/laravel-integration.json#helper-money-default",
+  "testdata/conformance/laravel-integration.json#helper-currency-explicit",
+]
+
+[[ability]]
+id = "blade.components"
+upstream = "<x-money /> and <x-currency /> Blade view components"
+status = "covered"
+core = true
+tests = [
+  "blademoney/conformance_test.go::TestConformanceBladeDirectivesAndComponents",
+  "blademoney/blademoney_test.go::TestStandaloneDirectivesComponentsAndHelpers",
+  "blademoney/blademoney_test.go::TestBladeEscapesUntrustedCurrencyMetadata",
+  "testdata/conformance/laravel-integration.json#helper-money-convert",
+  "testdata/conformance/laravel-integration.json#helper-currency-default",
+]

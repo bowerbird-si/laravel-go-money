@@ -64,7 +64,8 @@ formatted, err := price.FormatLocale("en_US")
 
 - **Exact decimal arithmetic instead of `float64`:** all amounts, conversions, rounding, and allocations use exact `Decimal` (`math/big.Int` + scale) and exact rational division so IEEE-754 float drift cannot occur.
 - **No global mutable currency or locale state:** custom currencies live in immutable `*money.Registry` instances and per-application `laravelmoney.Package` services; locale is passed explicitly or resolved from `context.Context`.
-- **Static typing replaces PHP `Macroable` and magic `__callStatic`:** extend behaviour with normal Go functions or wrapper types; use `NewCurrency("USD")` or `FromCode(500, "USD", false)` instead of dynamic magic static methods.
+- **Static typing replaces PHP `Macroable` and magic `__callStatic`:** extend behaviour with normal Go functions or wrapper types; use `NewCurrency("USD")` or `FromCode(500, "USD", false)` instead of dynamic magic static methods (`currency.macroable`, `money.macroable`).
+- **Typed Go configuration instead of `vendor:publish`:** `laravelmoney.New(...)` reads `MONEY_DEFAULTS_*` environment variables and Go option callbacks instead of publishing a PHP `config/money.php` file (`provider.publish_config`).
 - **HTML escaping in Blade directives:** `blademoney` escapes output in `@money` and `@currency` as well as `<x-money>` and `<x-currency>`.
 - **Typed `FormatOption` instead of raw `NumberFormatter` callbacks:** pass `WithMaxFractionDigits`, `WithMinFractionDigits`, `WithDecimalSeparator`, `WithGroupingSeparator`, `WithFormatRoundingMode`, or `WithICU`.
 - **Bounded input parsing:** numeric strings, decimal precision, cast payloads, and allocation ratio slices enforce upper bounds and fail closed with `money.ErrLimitExceeded`.
