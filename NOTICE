@@ -1,11 +1,13 @@
 laravel-go-money
 Copyright (c) 2026 Bowerbird SI. MIT License (see LICENSE).
 
-This software reproduces the behaviour of, and includes code translated from, the following project.
-That code remains under the project's licence, whose notice follows.
+This software reproduces the behaviour of, and includes code and ISO 4217
+currency metadata translated from, the following project. That code and data
+remain under the project's licence, whose notice follows.
 
 --------------------------------------------------------------------------------
-akaunting/laravel-money 6.1.0
+akaunting/laravel-money 6.1.0 (ISO 4217 currency table in currencies_gen.go
+and core money/currency semantics)
 https://github.com/akaunting/laravel-money
 Licence: MIT
 
@@ -32,3 +34,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+Direct Go dependencies:
+- github.com/bowerbird-si/laravel-go-format (MIT License, Copyright (c) 2026
+  Bowerbird SI; bundles Unicode/ICU/CLDR locale data under Unicode License v3,
+  Copyright (c) 1991-2026 Unicode, Inc., https://www.unicode.org/license.txt).
+- go.laravel.com v0.3.0 (optional laravelmoney adapter; MIT License,
+  Copyright (c) Laravel Holdings Inc., https://github.com/laravel/go-framework).
+- github.com/bowerbird-si/goblade (optional blademoney adapter; MIT License,
+  Copyright (c) 2026 Bowerbird SI, https://github.com/bowerbird-si/goblade).
+
+"Laravel" is a trademark of Laravel Holdings Inc. This is a community package;
+it is not affiliated with or endorsed by Laravel.
