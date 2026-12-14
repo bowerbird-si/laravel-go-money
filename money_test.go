@@ -506,7 +506,7 @@ func TestGateHardeningRegressions(t *testing.T) {
 	eur := money.MustCurrency("EUR")
 	jpy := money.MustCurrency("JPY")
 
-	// 1. FromMoney preserves fractional minor units across currency precisions.
+	// 1. FromMoney preserves fractional minor units across currency precisions AND round-trips losslessly through MoneyCast.
 	usdFrac, err := money.FromDecimal(money.MustDecimal("12.34"), usd, false)
 	if err != nil {
 		t.Fatal(err)
@@ -517,6 +517,25 @@ func TestGateHardeningRegressions(t *testing.T) {
 	}
 	if jpyCopied.Amount().String() != "12.34" || !jpyCopied.Currency().Equals(jpy) {
 		t.Fatalf("FromMoney(USD 12.34 -> JPY, false) = %s %s, want 12.34 JPY", jpyCopied.Amount(), jpyCopied.Currency().Code())
+	}
+	castVal, err := (money.MoneyCast{Money: jpyCopied}).Value()
+	if err != nil {
+		t.Fatalf("MoneyCast.Value(JPY 12.34): %v", err)
+	}
+	var castLoaded money.MoneyCast
+	if err := castLoaded.Scan(castVal); err != nil {
+		t.Fatalf("MoneyCast.Scan(JPY 12.34): %v", err)
+	}
+	if castLoaded.Money.Amount().String() != "12.34" || castLoaded.Money.Currency().Code() != "JPY" {
+		t.Fatalf("MoneyCast round-trip lost precision: got %s %s, want 12.34 JPY", castLoaded.Money.Amount(), castLoaded.Money.Currency().Code())
+	}
+	encStr, err := money.EncodeMoneyCast(jpyCopied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decMoney, err := money.DecodeMoneyCast(encStr, nil)
+	if err != nil || decMoney.Amount().String() != "12.34" || decMoney.Currency().Code() != "JPY" {
+		t.Fatalf("DecodeMoneyCast(JPY 12.34) = %s %s (err=%v), want 12.34 JPY", decMoney.Amount(), decMoney.Currency().Code(), err)
 	}
 
 	// 2. All five comparison predicates return (false, ErrCurrencyMismatch) on currency mismatch.
@@ -587,11 +606,43 @@ func TestGateHardeningRegressions(t *testing.T) {
 		t.Fatalf("expected ErrInvalidLocale for too many subtags, got %v", err)
 	}
 
-	// 7. Parse rejects Unicode minus signs so negative amounts cannot silently flip positive.
-	for _, s := range []string{"−$10.00", "−100", "–50", "－25"} {
+	// 7. Parse rejects Unicode minus/dash lookalikes (including figure dash U+2012) and sign-consuming custom symbols.
+	for _, s := range []string{"−$10.00", "−100", "‒100", "–50", "—50", "－25"} {
 		if _, err := money.Parse(s, usd, false); !errors.Is(err, money.ErrUnexpectedAmount) {
 			t.Errorf("Parse(%q) expected ErrUnexpectedAmount, got %v", s, err)
 		}
+	}
+	dashSymCur, err := money.NewCurrencySpec(money.CurrencySpec{
+		Code: "DSH", Name: "Dash", Subunit: 100, Precision: 2, Symbol: "X-", SymbolFirst: true, DecimalMark: ".", ThousandsSeparator: ",",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := money.Parse("X-100", dashSymCur, false); !errors.Is(err, money.ErrUnexpectedAmount) {
+		t.Fatalf("Parse with sign-consuming custom symbol expected ErrUnexpectedAmount, got %v", err)
+	}
+
+	// 7b. FormatBounded enforces complete output byte limit before allocation.
+	wideSepCur, err := money.NewCurrencySpec(money.CurrencySpec{
+		Code: "WID", Name: "Wide", Subunit: 1, Precision: 0, Symbol: "$", SymbolFirst: true, DecimalMark: ".", ThousandsSeparator: strings.Repeat(",", 16),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hugeAmount, err := money.FromDecimal(money.MustDecimal(strings.Repeat("9", 500)), wideSepCur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 500 digits + 166 groups * 16 bytes + 1 byte symbol = 3157 <= 4096 (ok); multiply by 10^300 -> exceeds 4096.
+	veryHuge, err := hugeAmount.Multiply(money.MustDecimal("1" + strings.Repeat("0", 300)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := veryHuge.FormatBounded(); !errors.Is(err, money.ErrLimitExceeded) {
+		t.Fatalf("FormatBounded oversized output: expected ErrLimitExceeded, got %v", err)
+	}
+	if got := veryHuge.Format(); got != "" {
+		t.Fatalf("Format oversized output should return empty string, got len=%d", len(got))
 	}
 
 	// 8. DecodeMoneyCast uses strict decimal grammar for quoted amounts and rejects oversized []byte.

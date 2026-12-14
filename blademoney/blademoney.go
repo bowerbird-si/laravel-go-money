@@ -207,8 +207,24 @@ type renderedTextComponent struct {
 }
 
 func (c *renderedTextComponent) ShouldRender() bool { return true }
-func (c *renderedTextComponent) Text() string       { return c.text }
-func (c *renderedTextComponent) Template() string   { return "{{ component.Text() }}" }
+
+// Template emits pure HTML-escaped literal text with Blade metacharacters
+// ('@', '{', '}') encoded as numeric character references so no prop or named
+// slot (including <x-slot:component> or <x-slot:text>) can shadow or inject
+// into the rendered price or currency label.
+func (c *renderedTextComponent) Template() string {
+	return escapeBladeLiteral(html.EscapeString(c.text))
+}
+
+var bladeLiteralReplacer = strings.NewReplacer(
+	"@", "&#64;",
+	"{", "&#123;",
+	"}", "&#125;",
+)
+
+func escapeBladeLiteral(s string) string {
+	return bladeLiteralReplacer.Replace(s)
+}
 
 func moneyComponentOption(resolve configResolver) goblade.Option {
 	return goblade.WithComponent("money", func(ctx *goblade.ComponentContext) (goblade.Component, error) {
@@ -371,7 +387,7 @@ func renderMoney(rc resolvedConfig, amountArg, currencyArg, convertArg any) (str
 	if err != nil {
 		return "", err
 	}
-	return m.Format(), nil
+	return m.FormatBounded()
 }
 
 func parseConvertAttr(v any) (bool, error) {

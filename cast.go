@@ -134,7 +134,10 @@ func DecodeMoneyCast(raw string, reg *Registry) (Money, error) {
 	if err := amtDec.UnmarshalJSON(trimmedAmt); err != nil {
 		return Money{}, err
 	}
-	return FromDecimal(amtDec, c, false)
+	return Money{
+		amount:   amtDec,
+		currency: c,
+	}, nil
 }
 
 // CurrencyCast implements database/sql.Scanner and database/sql/driver.Valuer

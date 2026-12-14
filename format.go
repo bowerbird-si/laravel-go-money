@@ -87,43 +87,66 @@ func WithFormatRoundingMode(mode RoundingMode) FormatOption {
 	return func(o *formatOptions) { o.roundingMode = &mode }
 }
 
-// Format renders m with its currency symbol, prefix/suffix, decimal mark, and
-// thousands separator (PHP equivalent: Money::format).
-//
-// Tiny negative amounts that round to zero at currency precision are formatted
-// as positive zero ("$0.00", not "-$0.00").
-func (m Money) Format() string {
+// FormatBounded renders m like Format() while returning ErrLimitExceeded if
+// the projected output exceeds the 4096-byte safety cap (checked before
+// allocating the formatted string).
+func (m Money) FormatBounded() (string, error) {
+	if err := m.assertValid(); err != nil {
+		return "", err
+	}
 	val, err := m.Value()
 	if err != nil {
-		return ""
+		return "", err
 	}
 	neg, whole, frac := val.FixedParts(m.currency.precision)
-	formatted := formatNumberParts(whole, frac, m.currency.decimalMark, m.currency.thousandsSeparator)
 	sign := ""
 	if neg {
 		sign = "-"
 	}
-	return sign + m.currency.Prefix() + formatted + m.currency.Suffix()
+	prefix := m.currency.Prefix()
+	suffix := m.currency.Suffix()
+	formatted, err := formatNumberPartsBounded(whole, frac, m.currency.decimalMark, m.currency.thousandsSeparator, len(sign)+len(prefix)+len(suffix))
+	if err != nil {
+		return "", err
+	}
+	return sign + prefix + formatted + suffix, nil
+}
+
+// Format renders m with its currency symbol, prefix/suffix, decimal mark, and
+// thousands separator (PHP equivalent: Money::format).
+//
+// Tiny negative amounts that round to zero at currency precision are formatted
+// as positive zero ("$0.00", not "-$0.00"). Outputs exceeding 4096 bytes return "".
+func (m Money) Format() string {
+	out, err := m.FormatBounded()
+	if err != nil {
+		return ""
+	}
+	return out
 }
 
 // FormatSimple renders m's major value without currency prefix or suffix
-// (PHP equivalent: Money::formatSimple).
+// (PHP equivalent: Money::formatSimple). Outputs exceeding 4096 bytes return "".
 func (m Money) FormatSimple() string {
 	val, err := m.Value()
 	if err != nil {
 		return ""
 	}
 	neg, whole, frac := val.FixedParts(m.currency.precision)
-	formatted := formatNumberParts(whole, frac, m.currency.decimalMark, m.currency.thousandsSeparator)
+	sign := ""
 	if neg {
-		return "-" + formatted
+		sign = "-"
 	}
-	return formatted
+	formatted, err := formatNumberPartsBounded(whole, frac, m.currency.decimalMark, m.currency.thousandsSeparator, len(sign))
+	if err != nil {
+		return ""
+	}
+	return sign + formatted
 }
 
 // FormatWithoutZeroes renders m like Format(), omitting the decimal mark and
 // trailing zeroes when the major value is a whole number
-// (PHP equivalent: Money::formatWithoutZeroes).
+// (PHP equivalent: Money::formatWithoutZeroes). Outputs exceeding 4096 bytes return "".
 func (m Money) FormatWithoutZeroes() string {
 	val, err := m.Value()
 	if err != nil {
@@ -133,12 +156,17 @@ func (m Money) FormatWithoutZeroes() string {
 		return m.Format()
 	}
 	neg, whole, _ := val.FixedParts(0)
-	formatted := formatNumberParts(whole, "", m.currency.decimalMark, m.currency.thousandsSeparator)
 	sign := ""
 	if neg {
 		sign = "-"
 	}
-	return sign + m.currency.Prefix() + formatted + m.currency.Suffix()
+	prefix := m.currency.Prefix()
+	suffix := m.currency.Suffix()
+	formatted, err := formatNumberPartsBounded(whole, "", m.currency.decimalMark, m.currency.thousandsSeparator, len(sign)+len(prefix)+len(suffix))
+	if err != nil {
+		return ""
+	}
+	return sign + prefix + formatted + suffix
 }
 
 // FormatLocale renders m using ICU currency formatting backed by
@@ -369,32 +397,49 @@ func resolveLocale(raw string, icu number.ICUData) (number.Locale, error) {
 	return number.Locale{}, fmt.Errorf("%w: %q", ErrInvalidLocale, truncateDiag(raw))
 }
 
-// formatNumberParts formats whole and frac digit strings using laravel-go-format/php
-// when whole fits in int64, falling back to exact 3-digit grouping for arbitrarily
-// large values so float64 is never used.
-func formatNumberParts(whole, frac, decimalMark, thousandsSep string) string {
-	grouped := groupWholeDigits(whole, thousandsSep)
-	if frac == "" {
-		return grouped
+// formatNumberPartsBounded verifies the full projected byte size (including
+// outer affixes) against maxFormattedBytes before allocating or grouping.
+func formatNumberPartsBounded(whole, frac, decimalMark, thousandsSep string, affixBytes int) (string, error) {
+	if len(decimalMark) > maxSeparatorBytes || len(thousandsSep) > maxSeparatorBytes {
+		return "", fmt.Errorf("%w: separator exceeds %d bytes", ErrLimitExceeded, maxSeparatorBytes)
 	}
-	return grouped + decimalMark + frac
+	groups := 0
+	if thousandsSep != "" && len(whole) > 3 {
+		groups = (len(whole) - 1) / 3
+	}
+	projected := affixBytes + len(whole) + groups*len(thousandsSep)
+	if frac != "" {
+		projected += len(decimalMark) + len(frac)
+	}
+	if projected > maxFormattedBytes {
+		return "", fmt.Errorf("%w: formatted output exceeds %d bytes", ErrLimitExceeded, maxFormattedBytes)
+	}
+	grouped, err := groupWholeDigitsBounded(whole, thousandsSep)
+	if err != nil {
+		return "", err
+	}
+	if frac == "" {
+		return grouped, nil
+	}
+	return grouped + decimalMark + frac, nil
 }
 
-func groupWholeDigits(whole, thousandsSep string) string {
+func groupWholeDigitsBounded(whole, thousandsSep string) (string, error) {
 	if thousandsSep == "" || len(whole) <= 3 {
-		return whole
+		return whole, nil
 	}
 	groups := (len(whole) - 1) / 3
-	if len(thousandsSep) > maxSeparatorBytes || len(whole)+groups*len(thousandsSep) > maxFormattedBytes {
-		// Refuse to allocate unbounded output if a caller constructed a huge amount.
-		return whole
+	if len(whole)+groups*len(thousandsSep) > maxFormattedBytes {
+		return "", fmt.Errorf("%w: grouped number exceeds %d bytes", ErrLimitExceeded, maxFormattedBytes)
 	}
 	// Delegate standard int64 magnitudes to laravel-go-format/php.NumberFormatWith.
 	if len(whole) <= 18 {
 		if n, ok := new(big.Int).SetString(whole, 10); ok && n.IsInt64() {
-			if out, err := php.NumberFormatWith(format.Int(n.Int64()), 0, "", thousandsSep); err == nil {
-				return out
+			out, err := php.NumberFormatWith(format.Int(n.Int64()), 0, "", thousandsSep)
+			if err != nil {
+				return "", fmt.Errorf("%w: %v", ErrLimitExceeded, err)
 			}
+			return out, nil
 		}
 	}
 	var b strings.Builder
@@ -405,7 +450,7 @@ func groupWholeDigits(whole, thousandsSep string) string {
 		b.WriteString(thousandsSep)
 		b.WriteString(whole[i : i+3])
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 type localePattern struct {

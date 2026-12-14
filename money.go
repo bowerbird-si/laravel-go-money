@@ -160,15 +160,21 @@ func NewWithCallable(fn func() (Decimal, error), currency Currency, convert bool
 }
 
 // parseAmountString mirrors PHP Money::parseAmountFromString without regex
-// compilation overhead or float64 conversion. Unicode minus/dash lookalikes are
-// rejected rather than stripped so a negative display amount cannot silently flip positive.
+// compilation overhead or float64 conversion. Ambiguous Unicode minus/dash
+// characters are rejected on the original input before stripping display
+// metadata, and stripping a custom symbol must never consume a '+' or '-' sign.
 func parseAmountString(raw string, c Currency) (Decimal, bool, error) {
+	if strings.ContainsAny(raw, "\u2212\u2012\u2013\u2014\uFE63\uFF0D") {
+		return Decimal{}, false, fmt.Errorf("%w: unsupported Unicode minus sign in %q", ErrUnexpectedAmount, truncateDiag(raw))
+	}
 	s := raw
 	if c.symbol != "" {
+		origMinus := strings.Count(raw, "-")
+		origPlus := strings.Count(raw, "+")
 		s = strings.ReplaceAll(s, c.symbol, "")
-	}
-	if strings.ContainsAny(s, "\u2212\u2013\u2014\uFE63\uFF0D") {
-		return Decimal{}, false, fmt.Errorf("%w: unsupported Unicode minus sign in %q", ErrUnexpectedAmount, truncateDiag(raw))
+		if strings.Count(s, "-") != origMinus || strings.Count(s, "+") != origPlus {
+			return Decimal{}, false, fmt.Errorf("%w: currency symbol %q conflicts with sign in %q", ErrUnexpectedAmount, truncateDiag(c.symbol), truncateDiag(raw))
+		}
 	}
 
 	thousands := c.thousandsSeparator

@@ -386,13 +386,14 @@ func TestConformanceMoneyConstruct(t *testing.T) {
 					t.Fatalf("FromCode failed: %v", err)
 				}
 				assertMoneyMatchesFixture(t, tc.ID, m, tc.Out.Value)
-				// Also exercise convert=true directly on FromCode so flipping its branch fails.
+				// Also exercise convert=true directly on FromCode and assert exact scaling.
 				mConv, err := money.FromCode(amtNum, in["currency"].(string), true)
 				if err != nil {
 					t.Fatalf("FromCode(convert=true) failed: %v", err)
 				}
-				if mConv.Currency().Subunit() > 1 && mConv.Amount().Equal(m.Amount()) {
-					t.Fatalf("FromCode(convert=true) did not scale by subunit")
+				wantConv := money.DecimalFromInt(amtNum).Mul(money.DecimalFromInt(int64(mConv.Currency().Subunit())))
+				if !mConv.Amount().Equal(wantConv) {
+					t.Fatalf("FromCode(convert=true) = %s, want %s", mConv.Amount(), wantConv)
 				}
 			case "money.from_money":
 				c, err := money.NewCurrency(in["currency"].(string))

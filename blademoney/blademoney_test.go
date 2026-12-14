@@ -147,9 +147,13 @@ func TestBladeComponentPropAndSlotCollisionCannotShadowOutput(t *testing.T) {
 	}{
 		{"money text prop", `<x-money amount="500" text="hijack" />`, `$5.00`},
 		{"money Text prop", `<x-money amount="500" Text="hijack" />`, `$5.00`},
+		{"money component prop", `<x-money amount="500" component="hijack" />`, `$5.00`},
 		{"money text slot", `<x-money amount="500"><x-slot:text>hijack</x-slot></x-money>`, `$5.00`},
+		{"money component slot", `<x-money amount="500"><x-slot:component>hijack</x-slot></x-money>`, `$5.00`},
 		{"currency text prop", `<x-currency currency="USD" text="hijack" />`, `USD (US Dollar)`},
+		{"currency component prop", `<x-currency currency="USD" component="hijack" />`, `USD (US Dollar)`},
 		{"currency text slot", `<x-currency currency="USD"><x-slot:text>hijack</x-slot></x-currency>`, `USD (US Dollar)`},
+		{"currency component slot", `<x-currency currency="USD"><x-slot:component>hijack</x-slot></x-currency>`, `USD (US Dollar)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := engine.RenderString(tc.tpl, nil)
