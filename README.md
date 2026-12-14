@@ -62,17 +62,19 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-money/blob/main/docs/
 <!-- kit:compatibility -->
 | Module | Framework | Lowest supported | Latest tested | Go |
 | --- | --- | --- | --- | --- |
-| `github.com/bowerbird-si/laravel-go-money` | none | — | — | 1.27 |
+| `github.com/bowerbird-si/laravel-go-money` | `go.laravel.com` v0.3.0 | v0.3.0 | v0.3.0 | 1.27 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-10 tests · 0 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+19 tests · 0 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
 ## Related packages
 
 - [`laravel-rust-money`](https://github.com/bowerbird-si/laravel-rust-money): the Rust version of this package.
+- [`laravel-go-format`](https://github.com/bowerbird-si/laravel-go-format) ([docs](https://oss.bowerbird.si/go-format/)): locale and number formatting primitives used by money formatting.
+- [`goblade`](https://github.com/bowerbird-si/goblade) ([docs](https://oss.bowerbird.si/goblade/)): render Blade templates with optional money directives and components.
 <!-- /kit:related -->
 
 ## Contributing
