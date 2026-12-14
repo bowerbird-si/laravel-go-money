@@ -26,10 +26,23 @@ import (
 	"github.com/bowerbird-si/laravel-go-money"
 )
 
-// The quick start: the README shows this example, and CI runs it.
 func Example() {
-	fmt.Println(money.Version != "")
-	// Output: true
+	usd := money.MustCurrency("USD")
+
+	price, err := money.New(500, usd)
+	if err != nil {
+		panic(err)
+	}
+	parts, err := price.Allocate([]int64{1, 1, 1})
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Println(price.Format())
+	fmt.Println(parts[0].Format(), parts[1].Format(), parts[2].Format())
+	// Output:
+	// $5.00
+	// $1.67 $1.67 $1.66
 }
 ```
 
@@ -51,11 +64,20 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 
 ## Differences from PHP
 
-None yet. Every deliberate difference is listed here, with its reason.
+- **Exact decimal arithmetic instead of `float64`:** amounts, rates, rounding, and allocation use `Decimal` (`math/big.Int` and integer scale) and exact rationals so IEEE-754 float drift never occurs.
+- **No global mutable currency or locale state:** custom currencies live in immutable `*money.Registry` values and per-application `laravelmoney.Package` services; locale is passed explicitly or resolved from `context.Context`.
+- **Static typing replaces PHP `Macroable` and magic `__callStatic`:** use `money.NewCurrency("USD")` / `money.FromCode(500, "USD", false)` and ordinary Go functions or wrapper types instead of runtime macros.
+- **Typed `FormatOption` instead of raw `NumberFormatter` callbacks:** configure `FormatLocale` and `FormatForHumans` with `WithMaxFractionDigits`, `WithMinFractionDigits`, `WithDecimalSeparator`, `WithGroupingSeparator`, `WithFormatRoundingMode`, and `WithICU`.
+- **HTML escaping in Blade directives:** `blademoney` HTML-escapes rendered output in `@money` and `@currency` as well as `<x-money>`, `<x-currency>`, and shared helpers.
+- **Bounded input parsing:** numeric strings, decimal precision, cast payloads, and allocation ratio slices enforce upper bounds and fail closed with `ErrLimitExceeded`.
 
 ## Installation and configuration
 
-See the [guide](https://github.com/bowerbird-si/laravel-go-money/blob/main/docs/index.md).
+- Core package (framework-free): `import "github.com/bowerbird-si/laravel-go-money"`
+- Laravel for Go adapter (`MONEY_DEFAULTS_CURRENCY`, `MONEY_DEFAULTS_CONVERT`, `APP_LOCALE`, validation rules, helpers): `import "github.com/bowerbird-si/laravel-go-money/laravelmoney"`
+- Optional Goblade adapter (`@money`, `@currency`, `<x-money>`, `<x-currency>`, view helpers): `import "github.com/bowerbird-si/laravel-go-money/blademoney"`
+
+See the [guide](https://github.com/bowerbird-si/laravel-go-money/blob/main/docs/index.md) for setup, recipes, and migration notes.
 
 ## Compatibility
 
@@ -66,7 +88,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-money/blob/main/docs/
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-19 tests · 0 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+22 tests · 0 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
@@ -86,7 +108,7 @@ sure, open an issue first.
 
 ## Credits
 
-Based on [akaunting/laravel-money](https://github.com/akaunting/laravel-money). Its licence notice is in [NOTICE](NOTICE).
+Based on [akaunting/laravel-money](https://github.com/akaunting/laravel-money) (MIT), including its ISO 4217 currency definitions (`currencies_gen.go`). Locale-aware formatting builds on [laravel-go-format](https://github.com/bowerbird-si/laravel-go-format) (MIT / Unicode License v3 ICU/CLDR data), and optional Blade helpers build on [goblade](https://github.com/bowerbird-si/goblade) (MIT). Full third-party notices are in [NOTICE](NOTICE).
 
 ## Status and licence
 

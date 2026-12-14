@@ -1,0 +1,72 @@
+# The package's home page on oss.bowerbird.si (read at a pinned commit). The docs overview is
+# docs/index.md. Keep claims in step with the README.
+
+tagline = "Go port of akaunting/laravel-money: exact decimal money, ISO 4217 currencies, allocation, and formatting."
+lead = "Immutable Money value objects with exact decimal arithmetic (never float64), 171 ISO 4217 currencies, explicit PHP rounding modes, cent-preserving allocation, formatting built on laravel-go-format, Laravel for Go validation and helpers, and an optional Goblade template adapter."
+install = "go get github.com/bowerbird-si/laravel-go-money"
+
+[[feature]]
+title = "Exact decimal arithmetic"
+text = "Backed by math/big.Int and exact rationals with RoundHalfUp, RoundHalfDown, RoundHalfEven, and RoundHalfOdd — never float64."
+
+[[feature]]
+title = "Cent-preserving allocation"
+text = "Split positive, negative, or fractional totals across ratios with exact remainder distribution so no minor unit is ever lost."
+
+[[feature]]
+title = "171 ISO 4217 currencies"
+text = "Immutable currency registry covering zero-decimal, three-decimal, and subunit-5 currencies, plus isolated custom registries."
+
+[[feature]]
+title = "Formatting on laravel-go-format"
+text = "Currency metadata formatting plus ICU-backed FormatLocale and FormatForHumans with typed options."
+
+[[feature]]
+title = "Laravel for Go adapter"
+text = "laravelmoney loads MONEY_DEFAULTS_* env settings, registers helpers, and ships both CurrencyCodeRule and CurrencyRule."
+
+[[feature]]
+title = "Optional Goblade adapter"
+text = "blademoney adds HTML-escaped @money, @currency, <x-money>, <x-currency>, and view helpers without coupling the core."
+
+[[example]]
+title = "Exact money and allocation"
+text = "Construct minor-unit Money values and split totals without losing a cent."
+lang = "go"
+code = '''
+usd := money.MustCurrency("USD")
+price, err := money.New(500, usd)
+if err != nil {
+	return err
+}
+parts, err := price.Allocate([]int64{1, 1, 1})
+if err != nil {
+	return err
+}
+fmt.Println(price.Format(), parts[0].Format(), parts[1].Format(), parts[2].Format())
+// $5.00 $1.67 $1.67 $1.66
+'''
+
+[[example]]
+title = "Locale and compact formatting"
+text = "Format amounts for any ICU locale or in compact human-readable form."
+lang = "go"
+code = '''
+usd := money.MustCurrency("USD")
+amount, err := money.FromDecimal(money.MustDecimal("154848.25895"), usd, false)
+if err != nil {
+	return err
+}
+localized, _ := amount.FormatLocale("en_US")   // $1,548.48
+compact, _ := amount.FormatForHumans("en_US")  // $1.55K
+'''
+
+[[example]]
+title = "Render prices in Goblade"
+text = "Use @money, @currency, <x-money>, and <x-currency> in Blade templates."
+lang = "blade"
+code = '''
+@money(500, "USD")
+<x-money amount="1000" currency="GBP" convert />
+<x-currency currency="EUR" />
+'''
