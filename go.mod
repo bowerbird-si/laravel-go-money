@@ -10,7 +10,7 @@ toolchain go1.27.5
 require (
 	github.com/bowerbird-si/goblade v0.8.0
 	github.com/bowerbird-si/laravel-go-format v0.2.0
-	go.laravel.com v0.3.0
+	go.laravel.com v0.4.0
 )
 
 require (

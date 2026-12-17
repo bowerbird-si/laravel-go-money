@@ -5,7 +5,7 @@ Install `laravel-go-money`, construct exact `Money` values in minor or major uni
 ## Prerequisites
 
 - Go 1.27 or newer
-- For Laravel for Go integration: `go.laravel.com` v0.3.0
+- For Laravel for Go integration: `go.laravel.com` v0.4.0
 - For optional Blade template helpers: `github.com/bowerbird-si/goblade` v0.8.0
 
 ## Install
