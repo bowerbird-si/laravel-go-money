@@ -40,7 +40,7 @@ Direct Go dependencies:
 - github.com/bowerbird-si/laravel-go-format (MIT License, Copyright (c) 2026
   Bowerbird SI; bundles Unicode/ICU/CLDR locale data under Unicode License v3,
   Copyright (c) 1991-2026 Unicode, Inc., https://www.unicode.org/license.txt).
-- go.laravel.com v0.3.0 (optional laravelmoney adapter; MIT License,
+- go.laravel.com v0.7.0 (optional laravelmoney adapter; MIT License,
   Copyright (c) Laravel Holdings Inc., https://github.com/laravel/go-framework).
 - github.com/bowerbird-si/goblade (optional blademoney adapter; MIT License,
   Copyright (c) 2026 Bowerbird SI, https://github.com/bowerbird-si/goblade).

@@ -1,5 +1,5 @@
 // Package laravelmoney integrates github.com/bowerbird-si/laravel-go-money with
-// Laravel for Go (go.laravel.com v0.3.0).
+// Laravel for Go (go.laravel.com v0.7.0).
 //
 // It ports Akaunting\Money\Provider, config/money.php defaults, the money() and
 // currency() helpers, the currency_code validator extension, and CurrencyRule
